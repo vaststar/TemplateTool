@@ -1,13 +1,23 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <filesystem>
+#include <random>
+#include <string>
+
 #include <fakes/ucf/CoreFramework/FakeCoreFramework.h>
 #include <ucf/services/ClientInfoService/ClientInfoServiceCreator.h>
 #include <ucf/services/ClientInfoService/IClientInfoService.h>
+#include <ucf/services/DataWarehouseSchema/DataWarehouseSchemas.h>
+#include <ucf/services/DataWarehouseService/DatabaseConfig.h>
+#include <ucf/services/DataWarehouseService/DatabaseDataRecord.h>
+#include <ucf/services/DataWarehouseService/DataWarehouseServiceCreator.h>
+#include <ucf/services/DataWarehouseService/IDataWarehouseService.h>
+#include <ucf/utilities/FilePathUtils/FilePathUtils.h>
+
+#include "AccountManager.h"
+#include "ClientInfoManager.h"
 
 #if defined(_WIN32)
-#include <filesystem>
-#include <string>
-
 #include <catch2/generators/catch_generators.hpp>
 #include <windows.h>
 #endif
@@ -76,3 +86,90 @@ TEST_CASE("ClientInfoService returns UTF-8 cache paths for a Chinese Windows use
 }
 
 #endif
+
+
+namespace {
+
+struct TemporaryDataDirectory
+{
+    TemporaryDataDirectory()
+        : path(std::filesystem::temp_directory_path() /
+               ("templatetool-db-layout-" + std::to_string(std::random_device{}())))
+    {
+        REQUIRE(std::filesystem::create_directory(path));
+    }
+
+    ~TemporaryDataDirectory()
+    {
+        std::error_code error;
+        std::filesystem::remove_all(path, error);
+    }
+
+    const std::filesystem::path path;
+};
+
+} // namespace
+
+TEST_CASE("Client and account managers prepare separate databases", "[ClientInfoService][Storage]")
+{
+    using namespace ucf::service;
+    using db::schema::SettingsTable;
+    using db::schema::UserContactTable;
+
+    const TemporaryDataDirectory temp;
+    const auto dataRoot = temp.path / std::filesystem::path(u8"工作区");
+    const auto warehouse = impl::createDataWarehouseService({});
+    const auto oldPath = dataRoot / "shared_database.db";
+    const model::SqliteDBConfig oldConfig("legacy", ucf::utilities::FilePathUtils::utf8FromPath(oldPath));
+    REQUIRE(warehouse->initializeDB(oldConfig, {SettingsTable{}}) == InitializeDBResult::Created);
+    REQUIRE(warehouse->insertIntoDatabase("legacy", SettingsTable::TableName,
+        {SettingsTable::KeyField, SettingsTable::ValField}, {{"Language", 2}}));
+
+    REQUIRE(ClientInfoManager::initializeSharedDatabase(*warehouse, dataRoot) == InitializeDBResult::Created);
+    const AccountManager accounts(*warehouse, dataRoot);
+    const std::string userA = "00000000-0000-4000-8000-00000000000a";
+    const std::string userB = "00000000-0000-4000-8000-00000000000b";
+    const auto dbA = accounts.openUserDatabase(userA);
+    const auto dbB = accounts.openUserDatabase(userB);
+
+    REQUIRE(dbA);
+    REQUIRE(dbB);
+    CHECK(*dbA == "user:" + userA);
+    CHECK(*dbB == "user:" + userB);
+    CHECK_FALSE(accounts.openUserDatabase("../invalid"));
+    CHECK_FALSE(accounts.openUserDatabase("00000000-0000-4000-8000-00000000000A"));
+    CHECK(std::filesystem::is_regular_file(dataRoot / "shared" / "shared_database.db"));
+    CHECK(std::filesystem::is_regular_file(dataRoot / "users" / userA / "user.db"));
+    CHECK(std::filesystem::is_regular_file(dataRoot / "users" / userB / "user.db"));
+
+    CHECK(warehouse->count("shared", SettingsTable::TableName, {}) == 0);
+    CHECK(warehouse->count("shared", UserContactTable::TableName, {}) == -1);
+    CHECK(warehouse->count("legacy", SettingsTable::TableName, {}) == 1);
+    CHECK(warehouse->count(*dbA, SettingsTable::TableName, {}) == -1);
+    CHECK(warehouse->count(*dbB, UserContactTable::TableName, {}) == 0);
+
+    const auto write = [&](const std::string& dbId, const char* name) {
+        return warehouse->insertIntoDatabase(dbId, UserContactTable::TableName,
+            {UserContactTable::ContactIdField, UserContactTable::ContactFullNameField},
+            {{"contact-42", name}});
+    };
+    const auto read = [&](const std::string& dbId) {
+        std::string name;
+        warehouse->fetchFromDatabase(dbId, UserContactTable::TableName,
+            {UserContactTable::ContactFullNameField}, {}, [&](const auto& rows) {
+                REQUIRE(rows.size() == 1);
+                name = rows.front().getColumnData(UserContactTable::ContactFullNameField).getStringValue();
+            });
+        return name;
+    };
+
+    REQUIRE(write(*dbA, "Contact A"));
+    REQUIRE(write(*dbB, "Contact B"));
+    CHECK(read(*dbA) == "Contact A");
+    CHECK(read(*dbB) == "Contact B");
+    REQUIRE(accounts.closeUserDatabase(userA) == DbCloseResult::Closed);
+    CHECK(warehouse->isDatabaseReady("shared"));
+    CHECK(read(*dbB) == "Contact B");
+    REQUIRE(accounts.openUserDatabase(userA) == dbA);
+    CHECK(read(*dbA) == "Contact A");
+}

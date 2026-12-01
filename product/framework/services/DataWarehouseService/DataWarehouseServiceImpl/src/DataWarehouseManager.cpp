@@ -34,6 +34,7 @@ public:
     DataPrivate();
     ~DataPrivate();
     InitializeDBResult initializeDB(const model::DBConfig& dbConfig, const std::vector<model::DBTableModel>& tables);
+    DbCloseResult closeDB(const std::string& dbId);
     bool isDatabaseReady(const std::string& dbId) const;
     bool insertIntoDatabase(const std::string& dbId, const std::string& tableName, const model::DBColumnFields& columnFields, const model::ListOfDBValues& values, const std::source_location location);
     void fetchFromDatabase(const std::string& dbId, const std::string& tableName, const model::DBColumnFields& columnFields, const model::ListsOfWhereCondition& whereConditions, model::DatabaseDataRecordsCallback func, int limit, const std::source_location location);
@@ -94,7 +95,8 @@ void DataWarehouseManager::DataPrivate::createFolder(const std::string& dbFilePa
     }
     if (!dbFolder.empty())
     {
-        std::filesystem::create_directories(dbFolder);
+        const std::u8string utf8Folder(dbFolder.begin(), dbFolder.end());
+        std::filesystem::create_directories(std::filesystem::path(utf8Folder));
     }
 }
 
@@ -158,6 +160,49 @@ InitializeDBResult DataWarehouseManager::DataPrivate::initializeDB(const model::
             << ", unknown exception");
     }
     return InitializeDBResult::Failed;
+}
+
+DbCloseResult DataWarehouseManager::DataPrivate::closeDB(const std::string& dbId)
+{
+    // Keep initialization from reopening this ID while its entry is detached.
+    std::scoped_lock<std::mutex> initLock(mInitializationMutex);
+    decltype(mDatabaseWrapper)::node_type entry;
+    {
+        std::scoped_lock<std::mutex> mapLock(mDatabaseMutex);
+        const auto registered = mDatabaseWrapper.find(dbId);
+        if (registered == mDatabaseWrapper.end())
+        {
+            return DbCloseResult::AlreadyClosed;
+        }
+        // Each operation holds a wrapper reference until it finishes.
+        if (registered->second.use_count() > 1)
+        {
+            return DbCloseResult::Busy;
+        }
+        entry = mDatabaseWrapper.extract(registered);
+    }
+
+    try
+    {
+        const auto& wrapper = entry.mapped();
+        wrapper->close();
+        if (!wrapper->isOpen())
+        {
+            return DbCloseResult::Closed;
+        }
+    }
+    catch (const std::exception& e)
+    {
+        SERVICE_LOG_ERROR("database close failed: " << dbId << ", error: " << e.what());
+    }
+    catch (...)
+    {
+        SERVICE_LOG_ERROR("database close failed: " << dbId << ", unknown exception");
+    }
+
+    std::scoped_lock<std::mutex> mapLock(mDatabaseMutex);
+    mDatabaseWrapper.insert(std::move(entry));
+    return DbCloseResult::Failed;
 }
 
 ucf::infrastructure::database::DatabaseSchemas DataWarehouseManager::DataPrivate::convertToDatabaseSchemas(const std::vector<model::DBTableModel>& tableModels) const
@@ -438,6 +483,11 @@ DataWarehouseManager::~DataWarehouseManager()
 InitializeDBResult DataWarehouseManager::initializeDB(const model::DBConfig& dbConfig, const std::vector<model::DBTableModel>& tables)
 {
     return mDataPrivate->initializeDB(dbConfig, tables);
+}
+
+DbCloseResult DataWarehouseManager::closeDB(const std::string& dbId)
+{
+    return mDataPrivate->closeDB(dbId);
 }
 
 bool DataWarehouseManager::isDatabaseReady(const std::string& dbId) const

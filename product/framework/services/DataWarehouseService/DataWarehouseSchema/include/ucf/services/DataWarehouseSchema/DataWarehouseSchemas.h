@@ -1,8 +1,15 @@
 #pragma once
 
+#include <vector>
+
 #include <ucf/services/DataWarehouseSchema/DataWarehouseSchemaExport.h>
 #include <ucf/services/DataWarehouseService/DatabaseTableModel.h>
+
 namespace db::schema{
+
+[[nodiscard]] DATA_WAREHOUSE_SCHEMA_API std::vector<ucf::service::model::DBTableModel> sharedDatabaseTables();
+[[nodiscard]] DATA_WAREHOUSE_SCHEMA_API std::vector<ucf::service::model::DBTableModel> userDatabaseTables();
+
 struct DATA_WAREHOUSE_SCHEMA_API UserContactTable: public ucf::service::model::DBTableModel
 {
     UserContactTable();

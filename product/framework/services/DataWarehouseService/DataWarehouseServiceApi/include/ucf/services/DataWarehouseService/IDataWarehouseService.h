@@ -21,6 +21,8 @@ enum class InitializeDBResult {
     Failed,          // open() failed; nothing was registered; notification NOT fired.
 };
 
+enum class DbCloseResult { Closed, AlreadyClosed, Busy, Failed };
+
 class IDataWarehouseService: public IService, public virtual ucf::utilities::INotificationHelper<IDataWarehouseServiceCallback>
 {
 public:
@@ -33,8 +35,12 @@ public:
 public:
     // Idempotent: a second call with the same dbId returns AlreadyExists and does
     // NOT re-fire OnDatabaseInitialized. Late subscribers must use isDatabaseReady()
-    // to short-circuit on registration because the ready event fires exactly once.
+    // to short-circuit on registration because the ready event fires once per successful open.
     virtual InitializeDBResult initializeDB(const model::DBConfig& dbConfig, const std::vector<model::DBTableModel>& tables) = 0;
+
+    // Close the registered connection. Busy means an operation still holds it.
+    // Busy and Failed leave the connection registered for a later retry.
+    virtual DbCloseResult closeDB(const std::string& dbId) = 0;
 
     // True iff initializeDB has previously succeeded for dbId and the DB is still open.
     [[nodiscard]] virtual bool isDatabaseReady(const std::string& dbId) const = 0;

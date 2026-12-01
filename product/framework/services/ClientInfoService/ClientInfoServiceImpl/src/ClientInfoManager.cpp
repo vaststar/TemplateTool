@@ -111,6 +111,14 @@ std::vector<model::ThemeType> ClientInfoManager::getSupportedThemeTypes() const
 
 // ===== Shared DB lifecycle =====
 
+InitializeDBResult ClientInfoManager::initializeSharedDatabase(
+    IDataWarehouseService& warehouse, const std::filesystem::path& appDataRoot)
+{
+    const auto filePath = appDataRoot / "shared" / "shared_database.db";
+    const model::SqliteDBConfig config{"shared", ucf::utilities::FilePathUtils::utf8FromPath(filePath)};
+    return warehouse.initializeDB(config, db::schema::sharedDatabaseTables());
+}
+
 model::SqliteDBConfig ClientInfoManager::getSharedDBConfig() const
 {
     return model::SqliteDBConfig("test", ucf::utilities::FilePathUtils::joinPaths(std::filesystem::path(getDataStoragePath()), "shared_database.db").string(), "");

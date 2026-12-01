@@ -1,9 +1,11 @@
 #pragma once
 
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include <ucf/services/ClientInfoService/ClientInfoServiceImplExport.h>
 #include <ucf/services/ClientInfoService/ClientInfoTypes.h>
 #include <ucf/utilities/SinkNotifier/SinkNotifier.h>
 
@@ -21,6 +23,8 @@ namespace model {
 }
 
 class ClientInfoModel;
+class IDataWarehouseService;
+enum class InitializeDBResult;
 
 // Aggregates client-side metadata (paths, version, product info) and delegates
 // all mutable client settings (language / theme) to ClientInfoModel. Holds no
@@ -51,6 +55,8 @@ public:
     std::vector<model::ThemeType> getSupportedThemeTypes() const;
 
     // ===== Shared DB lifecycle =====
+    [[nodiscard]] static CLIENT_INFO_SERVICE_IMPL_API InitializeDBResult initializeSharedDatabase(
+        IDataWarehouseService& warehouse, const std::filesystem::path& appDataRoot);
     model::SqliteDBConfig getSharedDBConfig() const;
     void                  initializeAppClient();
 

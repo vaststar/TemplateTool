@@ -190,14 +190,13 @@ void SqliteDatabaseWrapper::DataPrivate::closeDatabase()
                 "Database close failed, databasePath: "
                 << mDatabaseConfig.fileName
                 << ", errorCode: " << result);
+            return;
         }
-        else
-        {
-            DBCLIENT_LOG_INFO(
-                "Database close succeeded, databasePath: "
-                << mDatabaseConfig.fileName);
-        }
+
         mDatabase = nullptr;
+        DBCLIENT_LOG_INFO(
+            "Database close succeeded, databasePath: "
+            << mDatabaseConfig.fileName);
     }
 }
 
@@ -449,6 +448,9 @@ SqliteDatabaseWrapper::~SqliteDatabaseWrapper()
     {
         DBCLIENT_LOG_ERROR("close db unknown exception");
     }
+
+    // At destruction, let SQLite release the connection when outstanding statements finish.
+    mDataPrivate->invalidateConnectionNoexcept();
 
     DBCLIENT_LOG_DEBUG(
         "SqliteDatabaseWrapper destructor body finished, address: "

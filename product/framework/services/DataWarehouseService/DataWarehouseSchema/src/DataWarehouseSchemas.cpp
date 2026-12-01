@@ -1,6 +1,30 @@
 #include <ucf/services/DataWarehouseSchema/DataWarehouseSchemas.h>
 
 namespace db::schema{
+
+std::vector<ucf::service::model::DBTableModel> sharedDatabaseTables()
+{
+    return {SettingsTable{}};
+}
+
+std::vector<ucf::service::model::DBTableModel> userDatabaseTables()
+{
+    return {
+        UserContactTable{},
+        PersonContactTable{},
+        GroupContactTable{},
+        DepartmentGroupTable{},
+        TeamGroupTable{},
+        FolderGroupTable{},
+        ContactRelationTable{},
+        ScreenshotSettingsTable{},
+        RecordingSettingsTable{},
+        CameraGroupTable{},
+        CameraTable{},
+        CameraDirectoryRelationTable{}
+    };
+}
+
 UserContactTable::UserContactTable()
     : ucf::service::model::DBTableModel(TableName,{
         {ContactIdField,       "TEXT UNIQUE NOT NULL"},
