@@ -5,19 +5,11 @@ import UIView 1.0
 import UTComponent 1.0
 import UIResourceLoader 1.0
 
-Dialog {
+UTDialog {
     id: root
     required property ChatPageController controller
-    property bool acceptingAnswer: false
+    required property bool acceptingAnswer
     property bool attempted: false
-
-    function show(answer) {
-        acceptingAnswer = answer
-        attempted = false
-        code.clear()
-        linkContact.checked = false
-        open()
-    }
 
     function submit() {
         if (!code.text.trim().length)
@@ -30,22 +22,17 @@ Dialog {
     }
 
     title: acceptingAnswer ? qsTr("Paste a reply") : qsTr("Accept a chat invitation")
-    anchors.centerIn: Overlay.overlay
-    width: Math.min(500, Overlay.overlay ? Overlay.overlay.width - 28 : 500)
-    modal: true
-    padding: 16
-    palette.window: UTComponentUtil.getPlainUIColor(UIColorToken.Dialog_Background, UIColorState.Normal)
-    palette.windowText: UTComponentUtil.getPlainUIColor(UIColorToken.Content_Heading, UIColorState.Normal)
-    onOpened: code.forceActiveFocus()
-    onClosed: code.clear()
+    visible: false
+    closeOnEscape: true
+    width: 500
+    minimumWidth: 320
+    height: minimumHeight
+    minimumHeight: contentColumn.implicitHeight + 32
 
-    background: Rectangle {
-        radius: 10
-        color: root.palette.window
-        border.color: UTComponentUtil.getPlainUIColor(UIColorToken.Window_Border, UIColorState.Normal)
-    }
-
-    contentItem: ColumnLayout {
+    ColumnLayout {
+        id: contentColumn
+        anchors.fill: parent
+        anchors.margins: 16
         spacing: 10
 
         UTText {
@@ -60,6 +47,7 @@ Dialog {
             id: code
             Layout.fillWidth: true
             Layout.preferredHeight: 108
+            focus: true
             Accessible.name: placeholderText
             placeholderText: root.acceptingAnswer ? qsTr("Reply text") : qsTr("Invitation text")
             textFormat: TextEdit.PlainText

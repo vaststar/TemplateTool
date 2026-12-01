@@ -1,0 +1,4 @@
+add_subdirectory(AccountServiceTypes)
+add_subdirectory(AccountServiceApi)
+add_subdirectory(AccountServiceImpl)
+add_subdirectory(test)

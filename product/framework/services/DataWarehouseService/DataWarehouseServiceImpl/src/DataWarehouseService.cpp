@@ -24,6 +24,7 @@ public:
     ~DataPrivate();
     ucf::framework::ICoreFrameworkWPtr getCoreFramework() const;
     InitializeDBResult initializeDB(const model::DBConfig& dbConfig, const std::vector<model::DBTableModel>& tables);
+    bool prepareDatabase(const model::DBConfig& dbConfig, const std::vector<model::DBTableModel>& tables);
     bool isDatabaseReady(const std::string& dbId) const;
     bool insertIntoDatabase(const std::string& dbId, const std::string& tableName, const model::DBColumnFields& columnFields, const model::ListOfDBValues& values, const std::source_location location);
     void fetchFromDatabase(const std::string& dbId, const std::string& tableName, const model::DBColumnFields& columnFields, const model::ListsOfWhereCondition& whereConditions, model::DatabaseDataRecordsCallback func, int limit, const std::source_location location);
@@ -57,6 +58,11 @@ ucf::framework::ICoreFrameworkWPtr DataWarehouseService::DataPrivate::getCoreFra
 InitializeDBResult DataWarehouseService::DataPrivate::initializeDB(const model::DBConfig& dbConfig, const std::vector<model::DBTableModel>& tables)
 {
     return mDataWarehouseManager->initializeDB(dbConfig, tables);
+}
+
+bool DataWarehouseService::DataPrivate::prepareDatabase(const model::DBConfig& dbConfig, const std::vector<model::DBTableModel>& tables)
+{
+    return mDataWarehouseManager->prepareDatabase(dbConfig, tables);
 }
 
 bool DataWarehouseService::DataPrivate::isDatabaseReady(const std::string& dbId) const
@@ -192,6 +198,11 @@ InitializeDBResult DataWarehouseService::initializeDB(const model::DBConfig& dbC
         break;
     }
     return result;
+}
+
+bool DataWarehouseService::prepareDatabase(const model::DBConfig& dbConfig, const std::vector<model::DBTableModel>& tables)
+{
+    return mDataPrivate->prepareDatabase(dbConfig, tables);
 }
 
 bool DataWarehouseService::isDatabaseReady(const std::string& dbId) const

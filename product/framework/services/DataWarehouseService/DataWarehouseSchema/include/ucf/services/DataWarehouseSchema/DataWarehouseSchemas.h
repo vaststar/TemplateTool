@@ -92,6 +92,14 @@ struct DATA_WAREHOUSE_SCHEMA_API SettingsTable: public ucf::service::model::DBTa
     static constexpr auto ValField = "Value";
 };
 
+struct DATA_WAREHOUSE_SCHEMA_API LocalAccountTable: public ucf::service::model::DBTableModel
+{
+    LocalAccountTable();
+    static constexpr auto TableName = "LocalAccount";
+    static constexpr auto IdField = "ACCOUNT_ID";
+    static constexpr auto DisplayNameField = "DISPLAY_NAME";
+};
+
 struct DATA_WAREHOUSE_SCHEMA_API ScreenshotSettingsTable: public ucf::service::model::DBTableModel
 {
     ScreenshotSettingsTable();

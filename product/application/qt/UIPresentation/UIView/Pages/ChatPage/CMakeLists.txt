@@ -1,6 +1,8 @@
 UIViewAppendBuildInputs(
     SOURCES
+        include/ChatPage/ChatConversationTreeModel.h
         include/ChatPage/ChatPageController.h
+        src/ChatConversationTreeModel.cpp
         src/ChatPageController.cpp
     QML_ALIAS_PREFIX PageViews/ChatPage
     QML_FILES
@@ -8,6 +10,8 @@ UIViewAppendBuildInputs(
         qml/ChatConversationList.qml
         qml/ChatThread.qml
         qml/ChatInviteDialog.qml
+        qml/ChatGroupEditDialog.qml
+        qml/ChatGroupDeleteDialog.qml
     PRIVATE_INCLUDE_DIRS
         include
         include/ChatPage

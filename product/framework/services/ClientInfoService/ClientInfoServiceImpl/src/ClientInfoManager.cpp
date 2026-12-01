@@ -147,6 +147,7 @@ void ClientInfoManager::initializeAppClient()
         db::schema::FolderGroupTable{},
         db::schema::ContactRelationTable{},
         db::schema::SettingsTable{},
+        db::schema::LocalAccountTable{},
         db::schema::ScreenshotSettingsTable{},
         db::schema::RecordingSettingsTable{},
         db::schema::CameraGroupTable{},

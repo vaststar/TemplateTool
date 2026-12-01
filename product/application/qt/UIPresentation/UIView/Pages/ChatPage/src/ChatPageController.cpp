@@ -1,4 +1,5 @@
 #include "ChatPage/ChatPageController.h"
+#include "ChatPage/ChatConversationTreeModel.h"
 
 #include <utility>
 #include <vector>
@@ -9,6 +10,8 @@
 #include <QHash>
 #include <QLocale>
 
+#include <UIFabrication/IUIViewFactory.h>
+#include <UIWindowUtilities/WindowGeometry.h>
 #include <commonhead/viewmodels/ChatViewModel/IChatViewModel.h>
 #include <commonhead/viewmodels/ViewModelFactory/IViewModelFactory.h>
 #include <UIViewModelSignalBridge/emitters/ChatViewModelEmitter.h>
@@ -16,6 +19,10 @@
 namespace {
 
 namespace model = commonHead::viewModels::model;
+
+const QString inviteDialogQml = QStringLiteral("UIView/PageViews/ChatPage/qml/ChatInviteDialog.qml");
+const QString groupEditDialogQml = QStringLiteral("UIView/PageViews/ChatPage/qml/ChatGroupEditDialog.qml");
+const QString groupDeleteDialogQml = QStringLiteral("UIView/PageViews/ChatPage/qml/ChatGroupDeleteDialog.qml");
 
 QString displayError(const std::string& error)
 {
@@ -71,15 +78,16 @@ QString activityLabel(qint64 timestamp)
     return QLocale().toString(time.date(), QLocale::ShortFormat);
 }
 
-QVariantMap conversationRow(const model::ChatConversation& conversation, const QString& id)
+QVariantMap conversationRow(const model::ChatConversation& conversation,
+                            const ChatConversationTreeModel::Conversation& item)
 {
     return {
-        {QStringLiteral("id"), id},
-        {QStringLiteral("name"), QString::fromStdString(conversation.name)},
+        {QStringLiteral("id"), item.id},
+        {QStringLiteral("name"), item.displayName},
         {QStringLiteral("isContact"), !conversation.contactId.empty()},
         {QStringLiteral("isVerified"), !conversation.peerFingerprint.empty()},
-        {QStringLiteral("preview"), QString::fromStdString(conversation.lastMessage)},
-        {QStringLiteral("time"), activityLabel(conversation.updatedAtMs)},
+        {QStringLiteral("preview"), item.preview},
+        {QStringLiteral("time"), item.time},
         {QStringLiteral("isGroup"), false}
     };
 }
@@ -88,10 +96,16 @@ QVariantMap conversationRow(const model::ChatConversation& conversation, const Q
 
 ChatPageController::ChatPageController(QObject* parent)
     : UIViewController(parent)
+    , m_conversationTreeModel(new ChatConversationTreeModel(this))
 {
 }
 
 ChatPageController::~ChatPageController() = default;
+
+QAbstractItemModel* ChatPageController::conversationTreeModel() const
+{
+    return m_conversationTreeModel;
+}
 
 void ChatPageController::init()
 {
@@ -138,13 +152,9 @@ void ChatPageController::selectConversation(const QString& conversationId)
     }
 }
 
-void ChatPageController::toggleGroup(const QString& groupId)
+QModelIndex ChatPageController::conversationTreeIndex(const QString& conversationId) const
 {
-    if (!m_collapsedGroups.remove(groupId))
-    {
-        m_collapsedGroups.insert(groupId);
-    }
-    refresh();
+    return m_conversationTreeModel->indexOfId(conversationId);
 }
 
 bool ChatPageController::createGroup(const QString& name)
@@ -179,9 +189,61 @@ void ChatPageController::moveConversation(const QString& groupId)
 void ChatPageController::deleteGroup(const QString& groupId)
 {
     m_viewModel->deleteGroup(groupId.toStdString());
-    m_collapsedGroups.remove(groupId);
     m_revealSelected = true;
     refresh();
+}
+
+void ChatPageController::showDialog(const QString& resource, QVariantMap properties, QWindow* parentWindow)
+{
+    if (dialogOpen())
+    {
+        m_dialog->requestActivate();
+        return;
+    }
+    const auto factory = getViewFactory();
+    if (!factory)
+    {
+        return;
+    }
+    properties.insert(QStringLiteral("controller"), QVariant::fromValue<QObject*>(this));
+    const auto window = factory->createQmlWindow(resource, properties);
+    if (!window)
+    {
+        return;
+    }
+
+    window->QObject::setParent(this);
+    window->setTransientParent(parentWindow);
+    m_dialog = window.data();
+    connect(window.data(), &QWindow::visibleChanged, this, &ChatPageController::dialogOpenChanged);
+    UIUtilities::WindowGeometry::centerOnParentWhenShown(window.data(), parentWindow);
+    window->show();
+}
+
+void ChatPageController::openGroupEditor(const QString& groupId, const QString& name, QWindow* parentWindow)
+{
+    if (m_ready)
+    {
+        showDialog(groupEditDialogQml, {{QStringLiteral("groupId"), groupId},
+                                        {QStringLiteral("initialName"), name}}, parentWindow);
+    }
+}
+
+void ChatPageController::openGroupDeleteDialog(const QString& groupId, const QString& name, QWindow* parentWindow)
+{
+    if (m_ready && !groupId.isEmpty())
+    {
+        showDialog(groupDeleteDialogQml, {{QStringLiteral("groupId"), groupId},
+                                          {QStringLiteral("groupName"), name}}, parentWindow);
+    }
+}
+
+void ChatPageController::openInviteDialog(bool acceptingAnswer, QWindow* parentWindow)
+{
+    if (m_ready && (!acceptingAnswer || m_connectionState == AwaitingAnswer))
+    {
+        showDialog(inviteDialogQml, {{QStringLiteral("acceptingAnswer"), acceptingAnswer}}, parentWindow);
+    }
 }
 
 void ChatPageController::createInvite()
@@ -289,40 +351,34 @@ void ChatPageController::refresh()
     }
 
     QVariantList groupOptions;
-    QVariantList rows;
+    std::vector<ChatConversationTreeModel::Group> treeGroups;
+    treeGroups.reserve(data.directory.groups.size() + 1);
+    bool hasConversations = false;
     QVariantMap currentConversation;
     const auto appendSection = [&](const QString& groupId, const QString& name,
                                    const std::vector<model::ChatConversation>& conversations) {
-        QVariantMap heading{{QStringLiteral("id"), groupId}, {QStringLiteral("name"), name}};
-        groupOptions.append(heading);
+        groupOptions.append(QVariantMap{{QStringLiteral("id"), groupId}, {QStringLiteral("name"), name}});
         if (groupId.isEmpty() && conversations.empty())
         {
             return;
         }
 
-        QVariantList children;
+        hasConversations = hasConversations || !conversations.empty();
+        ChatConversationTreeModel::Group group{groupId, name, {}};
+        group.conversations.reserve(conversations.size());
         for (const auto& conversation : conversations)
         {
-            const auto id = QString::fromStdString(conversation.id);
-            const auto row = conversationRow(conversation, id);
-            children.append(row);
-            if (m_selectedId == id)
+            ChatConversationTreeModel::Conversation item{
+                QString::fromStdString(conversation.id), QString::fromStdString(conversation.name),
+                QString::fromStdString(conversation.lastMessage), activityLabel(conversation.updatedAtMs)
+            };
+            if (m_selectedId == item.id)
             {
-                currentConversation = row;
-                if (m_revealSelected)
-                {
-                    m_collapsedGroups.remove(groupId);
-                }
+                currentConversation = conversationRow(conversation, item);
             }
+            group.conversations.push_back(std::move(item));
         }
-        const bool collapsed = m_collapsedGroups.contains(groupId);
-        heading.insert(QStringLiteral("isGroup"), true);
-        heading.insert(QStringLiteral("collapsed"), collapsed);
-        rows.append(heading);
-        if (!collapsed)
-        {
-            rows.append(children);
-        }
+        treeGroups.push_back(std::move(group));
     };
     for (const auto& section : data.directory.groups)
     {
@@ -330,7 +386,8 @@ void ChatPageController::refresh()
                       section.conversations);
     }
     appendSection({}, tr("Ungrouped"), data.directory.ungrouped);
-    m_revealSelected = false;
+    const auto revealId = std::exchange(m_revealSelected, false) && !currentConversation.isEmpty()
+        ? m_selectedId : QString{};
 
     QHash<QString, int> messageIndexes;
     for (int index = 0; const auto& message : data.messages)
@@ -372,10 +429,10 @@ void ChatPageController::refresh()
         m_conversation = std::move(currentConversation);
         emit conversationChanged();
     }
-    if (m_rows != rows)
+    m_conversationTreeModel->replaceGroups(std::move(treeGroups));
+    if (std::exchange(m_hasConversations, hasConversations) != hasConversations)
     {
-        m_rows = std::move(rows);
-        emit rowsChanged();
+        emit hasConversationsChanged();
     }
     if (m_messages != messages)
     {
@@ -401,5 +458,9 @@ void ChatPageController::refresh()
         m_localFingerprint = local;
         m_remoteFingerprint = remote;
         emit connectionChanged();
+    }
+    if (!revealId.isEmpty())
+    {
+        emit conversationRevealRequested(revealId);
     }
 }

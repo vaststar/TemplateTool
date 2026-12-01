@@ -65,5 +65,9 @@ public:
     // 的非 SQLite 后端），同样返回 false。
     virtual bool atomicWrite(const std::string& dbId,
                              std::function<bool()> work) = 0;
+
+    // Creates and closes a new database file without registering its ID or emitting a ready callback.
+    // The caller owns the staging location, which must be exclusive to the caller, and any cleanup.
+    [[nodiscard]] virtual bool prepareDatabase(const model::DBConfig& dbConfig, const std::vector<model::DBTableModel>& tables) = 0;
 };
 }

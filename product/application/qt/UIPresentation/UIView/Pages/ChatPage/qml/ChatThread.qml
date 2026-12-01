@@ -142,7 +142,7 @@ Item {
         width: Math.min(parent.width - 32, implicitWidth)
         visible: !root.activeId.length
         text: !root.controller.ready ? qsTr("Loading chat…")
-             : root.controller.rows.length ? qsTr("Select a conversation.")
+             : root.controller.hasConversations ? qsTr("Select a conversation.")
              : qsTr("Open a person in Contacts to start a chat, or accept an invitation.")
         colorEnum: UIColorToken.Content_Secondary_Text
         wrapMode: Text.Wrap

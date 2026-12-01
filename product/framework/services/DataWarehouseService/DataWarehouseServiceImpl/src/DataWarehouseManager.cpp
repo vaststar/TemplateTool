@@ -19,6 +19,7 @@
 #include <ucf/services/DataWarehouseService/DatabaseDataValue.h>
 #include <ucf/services/DataWarehouseService/DatabaseDataRecord.h>
 #include <ucf/services/DataWarehouseService/DatabaseTableModel.h>
+#include <ucf/utilities/FilePathUtils/FilePathUtils.h>
 
 #include "DataWarehouseServiceLogger.h"
 
@@ -34,6 +35,7 @@ public:
     DataPrivate();
     ~DataPrivate();
     InitializeDBResult initializeDB(const model::DBConfig& dbConfig, const std::vector<model::DBTableModel>& tables);
+    bool prepareDatabase(const model::DBConfig& dbConfig, const std::vector<model::DBTableModel>& tables);
     bool isDatabaseReady(const std::string& dbId) const;
     bool insertIntoDatabase(const std::string& dbId, const std::string& tableName, const model::DBColumnFields& columnFields, const model::ListOfDBValues& values, const std::source_location location);
     void fetchFromDatabase(const std::string& dbId, const std::string& tableName, const model::DBColumnFields& columnFields, const model::ListsOfWhereCondition& whereConditions, model::DatabaseDataRecordsCallback func, int limit, const std::source_location location);
@@ -44,10 +46,11 @@ public:
     int64_t count(const std::string& dbId, const std::string& tableName, const model::ListsOfWhereCondition& whereConditions);
     bool atomicWrite(const std::string& dbId, std::function<bool()> work);
 
-    void createFolder(const std::string& dbFilePath) const;
     std::shared_ptr<ucf::infrastructure::database::IDatabaseWrapper> getDBWrapper(const std::string& dbId) const;
 
 private:
+    std::shared_ptr<ucf::infrastructure::database::IDatabaseWrapper> openDatabase(
+        const model::SqliteDBConfig& dbConfig, const std::vector<model::DBTableModel>& tables) const;
     ucf::infrastructure::database::DatabaseSchemas convertToDatabaseSchemas(const std::vector<model::DBTableModel>& tableModels) const;
     ucf::infrastructure::database::ListOfArguments convertToDatabaseArguments(const model::ListOfDBValues& values) const;
     ucf::infrastructure::database::DatabaseDataValue convertToDatabaseDataValue(const model::DatabaseDataValue& value) const;
@@ -81,21 +84,33 @@ std::shared_ptr<ucf::infrastructure::database::IDatabaseWrapper> DataWarehouseMa
     return nullptr;
 }
 
-void DataWarehouseManager::DataPrivate::createFolder(const std::string& dbFilePath) const
+std::shared_ptr<ucf::infrastructure::database::IDatabaseWrapper>
+DataWarehouseManager::DataPrivate::openDatabase(
+    const model::SqliteDBConfig& dbConfig, const std::vector<model::DBTableModel>& tables) const
 {
-    std::string dbFolder;
-    if (size_t split_pos = dbFilePath.find_last_of("/"); split_pos != std::string::npos)
+    const auto parent = ucf::utilities::FilePathUtils::pathFromUtf8(dbConfig.getDBFilePath()).parent_path();
+    if (!parent.empty())
     {
-        dbFolder = dbFilePath.substr(0, split_pos);
+        std::filesystem::create_directories(parent);
     }
-    else if (size_t split_pos = dbFilePath.find_last_of("\\"); split_pos != std::string::npos)
+
+    ucf::infrastructure::database::SqliteDatabaseConfig config;
+    config.fileName = dbConfig.getDBFilePath();
+    config.password = dbConfig.getDBPassword();
+    auto wrapper = ucf::infrastructure::database::DatabaseFactory::create(config);
+    if (!wrapper || !wrapper->open())
     {
-        dbFolder = dbFilePath.substr(0, split_pos);
+        SERVICE_LOG_ERROR("failed to open database: " << dbConfig.getDBId());
+        return {};
     }
-    if (!dbFolder.empty())
+
+    if (!wrapper->createTables(convertToDatabaseSchemas(tables)))
     {
-        std::filesystem::create_directories(dbFolder);
+        SERVICE_LOG_ERROR("failed to initialize database schema: " << dbConfig.getDBId());
+        wrapper->close();
+        return {};
     }
+    return wrapper;
 }
 
 bool DataWarehouseManager::DataPrivate::isDatabaseReady(const std::string& dbId) const
@@ -122,21 +137,9 @@ InitializeDBResult DataWarehouseManager::DataPrivate::initializeDB(const model::
 
     try
     {
-        createFolder(sqliteConfig->getDBFilePath());
-        ucf::infrastructure::database::SqliteDatabaseConfig config;
-        config.fileName = sqliteConfig->getDBFilePath();
-        config.password = sqliteConfig->getDBPassword();
-        auto wrapper = ucf::infrastructure::database::DatabaseFactory::create(config);
-        if (!wrapper || !wrapper->open())
+        auto wrapper = openDatabase(*sqliteConfig, tables);
+        if (!wrapper)
         {
-            SERVICE_LOG_ERROR("failed to open database: " << dbId);
-            return InitializeDBResult::Failed;
-        }
-
-        if (!wrapper->createTables(convertToDatabaseSchemas(tables)))
-        {
-            SERVICE_LOG_ERROR("failed to initialize database schema: " << dbId);
-            wrapper->close();
             return InitializeDBResult::Failed;
         }
 
@@ -158,6 +161,59 @@ InitializeDBResult DataWarehouseManager::DataPrivate::initializeDB(const model::
             << ", unknown exception");
     }
     return InitializeDBResult::Failed;
+}
+
+bool DataWarehouseManager::DataPrivate::prepareDatabase(
+    const model::DBConfig& dbConfig, const std::vector<model::DBTableModel>& tables)
+{
+    const auto* sqliteConfig = dynamic_cast<const model::SqliteDBConfig*>(&dbConfig);
+    if (!sqliteConfig)
+    {
+        return false;
+    }
+
+    std::scoped_lock<std::mutex> initLock(mInitializationMutex);
+    const auto dbId = dbConfig.getDBId();
+    if (getDBWrapper(dbId))
+    {
+        return false;
+    }
+
+    try
+    {
+        const auto fileName = sqliteConfig->getDBFilePath();
+        if (fileName.empty() || fileName == ":memory:" || fileName.starts_with("file:") ||
+            fileName.find('\0') != std::string::npos)
+        {
+            return false;
+        }
+
+        const auto path = ucf::utilities::FilePathUtils::pathFromUtf8(fileName);
+        std::error_code statusError;
+        const auto status = std::filesystem::symlink_status(path, statusError);
+        if (status.type() != std::filesystem::file_type::not_found ||
+            (statusError && statusError != std::errc::no_such_file_or_directory))
+        {
+            return false;
+        }
+
+        auto wrapper = openDatabase(*sqliteConfig, tables);
+        if (!wrapper)
+        {
+            return false;
+        }
+        wrapper->close();
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        SERVICE_LOG_ERROR("database preparation failed: " << dbId << ", error: " << e.what());
+    }
+    catch (...)
+    {
+        SERVICE_LOG_ERROR("database preparation failed: " << dbId << ", unknown exception");
+    }
+    return false;
 }
 
 ucf::infrastructure::database::DatabaseSchemas DataWarehouseManager::DataPrivate::convertToDatabaseSchemas(const std::vector<model::DBTableModel>& tableModels) const
@@ -438,6 +494,11 @@ DataWarehouseManager::~DataWarehouseManager()
 InitializeDBResult DataWarehouseManager::initializeDB(const model::DBConfig& dbConfig, const std::vector<model::DBTableModel>& tables)
 {
     return mDataPrivate->initializeDB(dbConfig, tables);
+}
+
+bool DataWarehouseManager::prepareDatabase(const model::DBConfig& dbConfig, const std::vector<model::DBTableModel>& tables)
+{
+    return mDataPrivate->prepareDatabase(dbConfig, tables);
 }
 
 bool DataWarehouseManager::isDatabaseReady(const std::string& dbId) const

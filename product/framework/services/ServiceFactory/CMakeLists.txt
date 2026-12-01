@@ -30,6 +30,7 @@ set(MODULE_DEPENDENCIES_PRIVATE
     ContactServiceImpl
     ChatServiceImpl
     NetworkServiceImpl
+    AccountServiceImpl
     ClientInfoServiceImpl
     DataWarehouseServiceImpl
     InvocationServiceImpl

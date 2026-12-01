@@ -76,6 +76,14 @@ SettingsTable::SettingsTable()
 {
 }
 
+LocalAccountTable::LocalAccountTable()
+    : ucf::service::model::DBTableModel(TableName,{
+        {IdField,          "TEXT UNIQUE NOT NULL"},
+        {DisplayNameField, "TEXT NOT NULL"}
+    })
+{
+}
+
 ScreenshotSettingsTable::ScreenshotSettingsTable()
     : ucf::service::model::DBTableModel(TableName,{
         {SettingsIdentifierField, "TEXT UNIQUE NOT NULL"},

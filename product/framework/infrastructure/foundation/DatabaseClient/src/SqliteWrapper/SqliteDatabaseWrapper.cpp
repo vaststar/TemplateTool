@@ -123,7 +123,8 @@ bool SqliteDatabaseWrapper::DataPrivate::openDatabase()
     }
 
     // Use FULLMUTEX for thread safety within SQLite itself
-    int flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX;
+    const int flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX
+        | (mDatabaseConfig.createIfNotExists ? SQLITE_OPEN_CREATE : 0);
     int result = sqlite3_open_v2(mDatabaseConfig.fileName.c_str(), &mDatabase, flags, nullptr);
 
     if (SQLITE_OK != result)

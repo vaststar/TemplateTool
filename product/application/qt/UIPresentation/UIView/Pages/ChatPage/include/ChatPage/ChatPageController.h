@@ -2,12 +2,14 @@
 
 #include <memory>
 
+#include <QAbstractItemModel>
 #include <QHash>
-#include <QSet>
+#include <QPointer>
 #include <QString>
 #include <QtQml>
 #include <QVariantList>
 #include <QVariantMap>
+#include <QWindow>
 
 #include <UIViewCore/UIViewController.h>
 
@@ -19,6 +21,8 @@ namespace UIViewModelSignalBridge {
 class ChatViewModelEmitter;
 }
 
+class ChatConversationTreeModel;
+
 class ChatPageController : public UIViewController
 {
     Q_OBJECT
@@ -26,7 +30,8 @@ class ChatPageController : public UIViewController
 
     Q_PROPERTY(bool ready READ ready NOTIFY statusChanged)
     Q_PROPERTY(QString error READ error NOTIFY statusChanged)
-    Q_PROPERTY(QVariantList rows READ rows NOTIFY rowsChanged)
+    Q_PROPERTY(QAbstractItemModel* conversationTreeModel READ conversationTreeModel CONSTANT)
+    Q_PROPERTY(bool hasConversations READ hasConversations NOTIFY hasConversationsChanged)
     Q_PROPERTY(QVariantList groupOptions READ groupOptions NOTIFY groupOptionsChanged)
     Q_PROPERTY(QVariantMap conversation READ conversation NOTIFY conversationChanged)
     Q_PROPERTY(QVariantList messages READ messages NOTIFY messagesChanged)
@@ -36,6 +41,7 @@ class ChatPageController : public UIViewController
     Q_PROPERTY(bool answerAvailable READ answerAvailable NOTIFY connectionChanged)
     Q_PROPERTY(QString localFingerprint READ localFingerprint NOTIFY connectionChanged)
     Q_PROPERTY(QString remoteFingerprint READ remoteFingerprint NOTIFY connectionChanged)
+    Q_PROPERTY(bool dialogOpen READ dialogOpen NOTIFY dialogOpenChanged)
 
 public:
     enum ConnectionState { Disconnected, PreparingInvite, AwaitingAnswer, Connecting,
@@ -47,7 +53,8 @@ public:
 
     bool ready() const { return m_ready; }
     QString error() const { return m_error; }
-    QVariantList rows() const { return m_rows; }
+    QAbstractItemModel* conversationTreeModel() const;
+    bool hasConversations() const { return m_hasConversations; }
     QVariantList groupOptions() const { return m_groupOptions; }
     QVariantMap conversation() const { return m_conversation; }
     QVariantList messages() const { return m_messages; }
@@ -57,15 +64,19 @@ public:
     bool answerAvailable() const { return !m_answer.isEmpty(); }
     QString localFingerprint() const { return m_localFingerprint; }
     QString remoteFingerprint() const { return m_remoteFingerprint; }
+    bool dialogOpen() const { return m_dialog && m_dialog->isVisible(); }
 
     void openContact(const QString& contactId, const QString& displayName);
     Q_INVOKABLE void selectConversation(const QString& conversationId);
-    Q_INVOKABLE void toggleGroup(const QString& groupId);
+    Q_INVOKABLE QModelIndex conversationTreeIndex(const QString& conversationId) const;
     Q_INVOKABLE bool createGroup(const QString& name);
     Q_INVOKABLE bool renameGroup(const QString& groupId, const QString& name);
     Q_INVOKABLE void moveConversation(const QString& groupId);
     Q_INVOKABLE void deleteGroup(const QString& groupId);
+    Q_INVOKABLE void openGroupEditor(const QString& groupId, const QString& name, QWindow* parentWindow);
+    Q_INVOKABLE void openGroupDeleteDialog(const QString& groupId, const QString& name, QWindow* parentWindow);
 
+    Q_INVOKABLE void openInviteDialog(bool acceptingAnswer, QWindow* parentWindow);
     Q_INVOKABLE void createInvite();
     Q_INVOKABLE bool acceptInvite(const QString& text, bool linkSelectedContact);
     Q_INVOKABLE bool applyAnswer(const QString& text);
@@ -78,11 +89,13 @@ public:
 
 signals:
     void statusChanged();
-    void rowsChanged();
+    void conversationRevealRequested(const QString& conversationId);
+    void hasConversationsChanged();
     void groupOptionsChanged();
     void conversationChanged();
     void messagesChanged();
     void connectionChanged();
+    void dialogOpenChanged();
 
 protected:
     void init() override;
@@ -90,18 +103,19 @@ protected:
 
 private:
     void refresh();
+    void showDialog(const QString& resource, QVariantMap properties, QWindow* parentWindow);
 
+    ChatConversationTreeModel* const m_conversationTreeModel;
     std::shared_ptr<commonHead::viewModels::IChatViewModel> m_viewModel;
     std::shared_ptr<UIViewModelSignalBridge::ChatViewModelEmitter> m_emitter;
     QString m_selectedId;
     QString m_pendingContactId;
     QString m_pendingContactName;
     bool m_revealSelected = false;
-    QSet<QString> m_collapsedGroups;
 
     bool m_ready = false;
+    bool m_hasConversations = false;
     QString m_error;
-    QVariantList m_rows;
     QVariantList m_groupOptions;
     QVariantMap m_conversation;
     QVariantList m_messages;
@@ -112,4 +126,5 @@ private:
     QString m_answer;
     QString m_localFingerprint;
     QString m_remoteFingerprint;
+    QPointer<QWindow> m_dialog;
 };

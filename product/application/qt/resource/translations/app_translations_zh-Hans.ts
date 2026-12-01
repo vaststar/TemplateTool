@@ -316,7 +316,6 @@ Close this terminal to cancel.</source>
     </message>
     <message>
         <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatConversationList.qml" line="33"/>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatConversationList.qml" line="201"/>
         <source>New group</source>
         <translation>新建分组</translation>
     </message>
@@ -326,109 +325,132 @@ Close this terminal to cancel.</source>
         <translation>接受聊天邀请</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatConversationList.qml" line="88"/>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatConversationList.qml" line="191"/>
         <source>Group options</source>
         <translation>分组选项</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatConversationList.qml" line="166"/>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatConversationList.qml" line="201"/>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatConversationList.qml" line="260"/>
         <source>Rename group</source>
         <translation>重命名分组</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatConversationList.qml" line="167"/>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatConversationList.qml" line="257"/>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatConversationList.qml" line="287"/>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatConversationList.qml" line="261"/>
+        <source>Delete group</source>
+        <translation>删除分组</translation>
+    </message>
+</context>
+<context>
+    <name>ChatGroupDeleteDialog</name>
+    <message>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatGroupDeleteDialog.qml" line="12"/>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatGroupDeleteDialog.qml" line="45"/>
         <source>Delete group</source>
         <translation>删除分组</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatConversationList.qml" line="224"/>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatGroupDeleteDialog.qml" line="28"/>
+        <source>Conversations in “%1” will move to Ungrouped.</source>
+        <translation>“%1”中的会话将移至未分组。</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatGroupDeleteDialog.qml" line="39"/>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+</context>
+<context>
+    <name>ChatGroupEditDialog</name>
+    <message>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatGroupEditDialog.qml" line="14"/>
+        <source>Rename group</source>
+        <translation>重命名分组</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatGroupEditDialog.qml" line="14"/>
+        <source>New group</source>
+        <translation>新建分组</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatGroupEditDialog.qml" line="42"/>
         <source>Group name</source>
         <translation>分组名称</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatConversationList.qml" line="241"/>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatConversationList.qml" line="282"/>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatGroupEditDialog.qml" line="65"/>
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatConversationList.qml" line="245"/>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatGroupEditDialog.qml" line="70"/>
         <source>Save</source>
         <translation>保存</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatConversationList.qml" line="245"/>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatGroupEditDialog.qml" line="70"/>
         <source>Create</source>
         <translation>创建</translation>
-    </message>
-    <message>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatConversationList.qml" line="274"/>
-        <source>Conversations in “%1” will move to Ungrouped.</source>
-        <translation>“%1”中的会话将移至未分组。</translation>
     </message>
 </context>
 <context>
     <name>ChatInviteDialog</name>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatInviteDialog.qml" line="32"/>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatInviteDialog.qml" line="24"/>
         <source>Paste a reply</source>
         <translation>粘贴回执</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatInviteDialog.qml" line="32"/>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatInviteDialog.qml" line="24"/>
         <source>Accept a chat invitation</source>
         <translation>接受聊天邀请</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatInviteDialog.qml" line="54"/>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatInviteDialog.qml" line="41"/>
         <source>Paste the reply you received from your contact.</source>
         <translation>粘贴联系人发给你的回执。</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatInviteDialog.qml" line="55"/>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatInviteDialog.qml" line="42"/>
         <source>Paste an invitation you were expecting. You can verify the other device before sending messages.</source>
         <translation>请粘贴你预期收到的邀请。发送消息之前，你可以验证对方的设备。</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatInviteDialog.qml" line="64"/>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatInviteDialog.qml" line="52"/>
         <source>Reply text</source>
         <translation>回执文本</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatInviteDialog.qml" line="64"/>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatInviteDialog.qml" line="52"/>
         <source>Invitation text</source>
         <translation>邀请文本</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatInviteDialog.qml" line="75"/>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatInviteDialog.qml" line="63"/>
         <source>Link this invitation to %1</source>
         <translation>将此邀请关联到 %1</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatInviteDialog.qml" line="93"/>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatInviteDialog.qml" line="81"/>
         <source>Check the text and try again.</source>
         <translation>请检查所粘贴的文本，然后重试。</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatInviteDialog.qml" line="103"/>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatInviteDialog.qml" line="91"/>
         <source>Paste</source>
         <translation>粘贴</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatInviteDialog.qml" line="116"/>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatInviteDialog.qml" line="104"/>
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatInviteDialog.qml" line="120"/>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatInviteDialog.qml" line="108"/>
         <source>Connect</source>
         <translation>连接</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatInviteDialog.qml" line="120"/>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/qml/ChatInviteDialog.qml" line="108"/>
         <source>Accept invitation</source>
         <translation>接受邀请</translation>
     </message>
@@ -436,27 +458,27 @@ Close this terminal to cancel.</source>
 <context>
     <name>ChatPageController</name>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/src/ChatPageController.cpp" line="24"/>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/src/ChatPageController.cpp" line="31"/>
         <source>The message to reply to is unavailable in this conversation.</source>
         <translation>此会话中的原消息不可用。</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/src/ChatPageController.cpp" line="69"/>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/src/ChatPageController.cpp" line="76"/>
         <source>Yesterday</source>
         <translation>昨天</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/src/ChatPageController.cpp" line="104"/>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/src/ChatPageController.cpp" line="118"/>
         <source>Chat is unavailable.</source>
         <translation>聊天功能暂不可用。</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/src/ChatPageController.cpp" line="332"/>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/src/ChatPageController.cpp" line="388"/>
         <source>Ungrouped</source>
         <translation>未分组</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/ChatPage/src/ChatPageController.cpp" line="348"/>
+        <location filename="../../UIPresentation/UIView/Pages/ChatPage/src/ChatPageController.cpp" line="405"/>
         <source>Today</source>
         <translation>今天</translation>
     </message>
