@@ -36,9 +36,10 @@ class ContactsPageController : public UIViewController
 public:
     enum LoadState
     {
-        Loading = 0,
-        Ready   = 1,
-        Error   = 2,
+        Loading     = 0,
+        Ready       = 1,
+        Error       = 2,
+        NoDirectory = 3,
     };
     Q_ENUM(LoadState)
 
@@ -79,6 +80,7 @@ private:
     using ContactSaveFailure = commonHead::viewModels::model::ContactSaveFailure;
 
     void onContactDirectoryReady();
+    void onContactDirectoryInvalidated();
     void onContactDirectoryLoadFailed(commonHead::viewModels::model::ContactDirectoryLoadError error);
     void onContactSaveFailed(const ContactSaveFailure& failure);
     void showSaveFailureDialog();
@@ -97,6 +99,7 @@ signals:
     void currentContactIdChanged();
     void currentContactInfoChanged();
     void loadStateChanged();
+    void contactDirectoryInvalidated();
     void searchTextChanged();
     void nodeMoved(QString newParentId);
     // Fired once a freshly-added contact has materialised in the tree model, so the view

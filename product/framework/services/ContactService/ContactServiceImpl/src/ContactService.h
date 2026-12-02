@@ -6,6 +6,7 @@
 
 #include <ucf/utilities/NotificationHelper/NotificationHelper.h>
 #include <ucf/CoreFramework/CoreFrameworkCallbackDefault.h>
+#include <ucf/services/AccountService/IAccountServiceCallback.h>
 #include <ucf/services/ContactService/IContactService.h>
 #include <ucf/services/ContactService/ContactServiceImplExport.h>
 #include <ucf/services/DataWarehouseService/IDataWarehouseServiceCallback.h>
@@ -19,6 +20,7 @@ class CONTACT_SERVICE_IMPL_API ContactService final
     , public virtual ucf::utilities::NotificationHelper<IContactServiceCallback>
     , public ucf::framework::CoreFrameworkCallbackDefault
     , public ucf::service::IDataWarehouseServiceCallback
+    , public IAccountServiceCallback
     , public IContactNotificationSink
     , public std::enable_shared_from_this<ContactService>
 {
@@ -74,6 +76,9 @@ protected:
     virtual void deinitService() override;
 
 private:
+    void onUserSessionReady(const UserSession& session) override;
+    void onUserSessionEnded(const UserSession& session) override;
+
     // IContactNotificationSink — translation layer from internal changes to outward
     // notifications; not exposed externally.
     virtual void onPersonContactsAdded   (const model::PersonContactArray& persons,    ContactNotificationSource src) override;

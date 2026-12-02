@@ -26,6 +26,9 @@ public:
     virtual ~ICameraDirectoryServiceCallback() = default;
 
 public:
+    // The previous directory is no longer current.
+    virtual void onCameraDirectoryInvalidated() {}
+
     // Directory load finished (fired after loadCameraDirectory() has populated all data).
     virtual void onCameraDirectoryReady() {}
 

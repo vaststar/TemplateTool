@@ -1,9 +1,13 @@
 #pragma once
 
+#include <cstddef>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include <ucf/services/AccountService/AccountTypes.h>
 #include <ucf/utilities/SinkNotifier/SinkNotifier.h>
 
 #include "CameraDirectoryEntities.h"
@@ -18,10 +22,9 @@ namespace ucf::service {
 
 class CameraDirectoryModel;
 
-// Business orchestration layer: currently a thin forwarder onto CameraDirectoryModel.
-// Reserved as the place where camera discovery / device hot-plug / default directory
-// initialization will live in the future.
-class CameraDirectoryManager final : public ucf::utilities::SinkNotifier<ICameraDirectoryNotificationSink>
+class CameraDirectoryManager final
+    : public ucf::utilities::SinkNotifier<ICameraDirectoryNotificationSink>
+    , public std::enable_shared_from_this<CameraDirectoryManager>
 {
 public:
     explicit CameraDirectoryManager(ucf::framework::ICoreFrameworkWPtr coreFramework);
@@ -53,17 +56,40 @@ public:
     std::vector<std::string>            removeCameraRelations(const std::vector<std::string>& relationIds);
 
     // ===== Lifecycle =====
-    void bindDatabase(const std::string& databaseId);
+    enum class Subscription { Legacy, Account, Inactive };
+
+    void setSubscription(Subscription subscription);
+    Subscription deactivate();
+    void bindLegacyDatabase(const std::string& dbId);
+    void onUserSessionReady(const UserSession& session);
+    void onUserSessionEnded(const UserSession& session);
     void loadCameraDirectory();
     bool isCameraDirectoryReady() const;
 
-    // Forwarded to the Model; the base SinkNotifier also keeps a weak_ptr copy so the
-    // Manager can later emit business-level aggregated events on its own.
-    void setNotificationSink(std::weak_ptr<ICameraDirectoryNotificationSink> sink);
-
 private:
+    enum class LoadStage { Uninit, DbBound, Loading, Ready };
+
+    std::string legacyDatabaseId() const;
+    std::optional<UserSession> accountSession() const;
+    std::optional<UserSession> selectedDirectoryLocked() const;
+    bool isSelected(const UserSession& session) const;
+    void clearDirectoryLocked();
+
+    template <typename Method, typename... Args>
+    auto readDirectory(Method method, const Args&... args) const;
+
+    template <typename Method, typename Notification, typename Arg>
+    auto writeDirectory(Method method, Notification notification, const Arg& arg);
+
     const ucf::framework::ICoreFrameworkWPtr mCoreFrameworkWPtr;
     const std::unique_ptr<CameraDirectoryModel> mCameraDirectoryModel;
+    mutable std::mutex mMutex;
+    Subscription mSubscription = Subscription::Legacy;
+    LoadStage mLoadStage = LoadStage::Uninit;
+    std::optional<UserSession> mSession;
+    std::string mLegacyDbId;
+    bool mLegacyLoadPending = false;
+    std::size_t mLoadAttempt = 0;
 };
 
 } // namespace ucf::service

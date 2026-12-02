@@ -6,6 +6,7 @@
 
 #include <ucf/utilities/NotificationHelper/NotificationHelper.h>
 #include <ucf/CoreFramework/CoreFrameworkCallbackDefault.h>
+#include <ucf/services/AccountService/IAccountServiceCallback.h>
 #include <ucf/services/CameraDirectoryService/ICameraDirectoryService.h>
 #include <ucf/services/CameraDirectoryService/CameraDirectoryServiceImplExport.h>
 #include <ucf/services/DataWarehouseService/IDataWarehouseServiceCallback.h>
@@ -19,6 +20,7 @@ class CAMERA_DIRECTORY_SERVICE_IMPL_API CameraDirectoryService final
     , public virtual ucf::utilities::NotificationHelper<ICameraDirectoryServiceCallback>
     , public ucf::framework::CoreFrameworkCallbackDefault
     , public ucf::service::IDataWarehouseServiceCallback
+    , public IAccountServiceCallback
     , public ICameraDirectoryNotificationSink
     , public std::enable_shared_from_this<CameraDirectoryService>
 {
@@ -72,6 +74,9 @@ protected:
     virtual void deinitService() override;
 
 private:
+    void onUserSessionReady(const UserSession& session) override;
+    void onUserSessionEnded(const UserSession& session) override;
+
     // ICameraDirectoryNotificationSink — translation layer from internal changes to outward
     // notifications; not exposed externally.
     virtual void onGroupsAdded   (const model::CameraGroupArray& groups,    CameraDirectoryNotificationSource src) override;
@@ -83,6 +88,7 @@ private:
     virtual void onRelationsAdded  (const model::CameraDirectoryRelationArray& relations, CameraDirectoryNotificationSource src) override;
     virtual void onRelationsUpdated(const model::CameraDirectoryRelationArray& relations, CameraDirectoryNotificationSource src) override;
     virtual void onRelationsRemoved(const std::vector<std::string>& relationIds,             CameraDirectoryNotificationSource src) override;
+    virtual void onDirectoryInvalidated() override;
     virtual void onDirectoryLoaded() override;
     virtual void onDirectoryLoadFailed(CameraDirectoryLoadError error) override;
 

@@ -21,6 +21,7 @@ public:
     virtual ~IContactListViewModelCallback() = default;
 public:
     virtual void onContactDirectoryReady() {}
+    virtual void onContactDirectoryInvalidated() {}
     virtual void onContactDirectoryLoadFailed(model::ContactDirectoryLoadError /*error*/) {}
     virtual void onContactSaveFailed(const model::ContactSaveFailure& /*failure*/) {}
     virtual void onPersonContactsAdded(const std::vector<model::ContactNodeData>& /*persons*/) {}

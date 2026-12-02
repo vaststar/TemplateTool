@@ -115,8 +115,15 @@ InitializeDBResult ClientInfoManager::initializeSharedDatabase(
     IDataWarehouseService& warehouse, const std::filesystem::path& appDataRoot)
 {
     const auto filePath = appDataRoot / "shared" / "shared_database.db";
-    const model::SqliteDBConfig config{"shared", ucf::utilities::FilePathUtils::utf8FromPath(filePath)};
+    const model::SqliteDBConfig config{kSharedDatabaseId, ucf::utilities::FilePathUtils::utf8FromPath(filePath)};
     return warehouse.initializeDB(config, db::schema::sharedDatabaseTables());
+}
+
+InitializeDBResult ClientInfoManager::initializeSharedDatabase() const
+{
+    const auto coreFramework = mCoreFrameworkWPtr.lock();
+    const auto warehouse = coreFramework ? coreFramework->getService<IDataWarehouseService>().lock() : nullptr;
+    return warehouse ? initializeSharedDatabase(*warehouse, getNativeDataStoragePath()) : InitializeDBResult::Failed;
 }
 
 model::SqliteDBConfig ClientInfoManager::getSharedDBConfig() const
@@ -212,11 +219,16 @@ void ClientInfoManager::setNotificationSink(std::weak_ptr<IClientInfoNotificatio
 
 std::string ClientInfoManager::getDataStoragePath() const
 {
+    return getNativeDataStoragePath().string();
+}
+
+std::filesystem::path ClientInfoManager::getNativeDataStoragePath() const
+{
     return ucf::utilities::FilePathUtils::joinPaths(
         ucf::utilities::SystemUtils::getBaseStorageDir(),
         AppInfo::APP_STORAGE_NAME,
         APP_DATA_FOLDER_NAME
-    ).string();
+    );
 }
 
 std::string ClientInfoManager::getLogStoragePath() const

@@ -40,6 +40,7 @@ public:
     model::CameraDirectoryTreePtr getCameraTree() const override;
     std::optional<model::CameraSource> getCameraSource(const std::string& nodeId) const override;
     bool isCameraDirectoryReady() const override;
+    std::uint64_t getDirectoryGeneration() const override;
     std::string getCurrentCameraId() const override;
 
     // ICameraDirectoryViewModel - create / remove permissions
@@ -74,6 +75,7 @@ public:
 
     // ICameraDirectoryServiceCallback
     void onCameraDirectoryReady() override;
+    void onCameraDirectoryInvalidated() override;
     void onCameraDirectoryLoadFailed(ucf::service::CameraDirectoryLoadError error) override;
     void onCameraGroupsAdded(const ucf::service::model::CameraGroupArray& groups) override;
     void onCameraGroupsUpdated(const ucf::service::model::CameraGroupArray& groups) override;
@@ -90,24 +92,22 @@ protected:
 
 private:
     std::shared_ptr<ucf::service::ICameraDirectoryService> lockService() const;
-    void rebuildTreeFromService();
-    // Returns true when the tree was just rebuilt (because it was null), in which case
-    // the incremental apply should be skipped because the rebuilt tree already contains
-    // the event's effect.
-    bool ensureTreeBuilt();
+    void rebuildTreeFromService(std::uint64_t generation);
+    template <typename Update>
+    bool updateTree(std::uint64_t generation, Update update);
     // Snapshot the current tree under lock (may be null before the first load); callers
-    // then operate on the snapshot without holding mTreeMutex.
+    // then operate on the snapshot without holding mDirectoryMutex.
     std::shared_ptr<model::CameraDirectoryTree> snapshotTree() const;
     // Find a node by id within the given snapshot; a null tree or unknown id yields nullptr.
     model::CameraDirectoryTreeNodePtr findNode(const std::shared_ptr<model::CameraDirectoryTree>& tree,
                                                const std::string& id) const;
 
 private:
-    mutable std::mutex mTreeMutex;
+    mutable std::mutex mDirectoryMutex;
     std::shared_ptr<model::CameraDirectoryTree> mTree;
 
-    mutable std::mutex mSelectionMutex;
     std::string mCurrentCameraId;
+    std::uint64_t mDirectoryGeneration = 0;
 };
 
 } // namespace commonHead::viewModels

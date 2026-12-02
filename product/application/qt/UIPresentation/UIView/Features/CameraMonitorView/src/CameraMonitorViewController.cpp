@@ -1,5 +1,8 @@
 #include "CameraMonitorView/CameraMonitorViewController.h"
 
+#include <utility>
+
+#include <QQuickWindow>
 #include <QUuid>
 
 #include <commonhead/viewmodels/CameraDirectoryViewModel/ICameraDirectoryViewModel.h>
@@ -24,12 +27,14 @@ const QString kMediaCameraViewQml    = QStringLiteral("UIView/MediaCameraView/qm
 CameraMonitorViewController::CameraMonitorViewController(QObject* parent)
     : UIViewController(parent)
     , mCameraDirectoryEmitter(std::make_shared<UIViewModelSignalBridge::CameraDirectoryViewModelEmitter>())
+    , mMonitorToken(QUuid::createUuid().toString(QUuid::WithoutBraces))
 {
     UIVIEW_LOG_DEBUG("CameraMonitorViewController constructed, address: " << this);
 }
 
 CameraMonitorViewController::~CameraMonitorViewController()
 {
+    closeDirectoryWindows();
     UIVIEW_LOG_DEBUG("CameraMonitorViewController destroying, address: " << this);
 }
 
@@ -37,6 +42,54 @@ QAbstractItemModel* CameraMonitorViewController::getCameraTreeModel() const  { r
 QString CameraMonitorViewController::getCurrentCameraId() const              { return mCurrentCameraId; }
 QString CameraMonitorViewController::getCurrentCameraName() const            { return mCurrentCameraName; }
 CameraMonitorViewController::LoadState CameraMonitorViewController::getLoadState() const { return mLoadState; }
+
+QString CameraMonitorViewController::getDirectoryToken() const { return mDirectoryToken; }
+
+bool CameraMonitorViewController::isCurrentDirectoryToken(const QString& token) const
+{
+    return !token.isEmpty() && token == mDirectoryToken && mLoadState == Ready &&
+           mCameraDirectoryViewModel && mCameraDirectoryViewModel->isCameraDirectoryReady() &&
+           mCameraDirectoryViewModel->getDirectoryGeneration() == mDirectoryGeneration;
+}
+
+QString CameraMonitorViewController::cameraNodeForDragData(const QString& data) const
+{
+    // A drag belongs to the monitor and directory that created it.
+    const auto separator = data.indexOf(QLatin1Char('\n'));
+    return separator >= 0 && isCurrentDirectoryToken(data.left(separator))
+        ? data.mid(separator + 1) : QString{};
+}
+
+void CameraMonitorViewController::setDirectoryToken(const QString& token)
+{
+    if (mDirectoryToken != token)
+    {
+        mDirectoryToken = token;
+        emit directoryTokenChanged();
+    }
+}
+
+void CameraMonitorViewController::trackDirectoryWindow(QQuickWindow* window, MediaCameraViewController* preview)
+{
+    std::erase_if(mDirectoryWindows, [](const auto& entry) { return entry.window.isNull(); });
+    mDirectoryWindows.push_back({window, preview});
+}
+
+void CameraMonitorViewController::closeDirectoryWindows()
+{
+    const auto windows = std::exchange(mDirectoryWindows, {});
+    for (const auto& entry : windows)
+    {
+        if (entry.preview)
+        {
+            entry.preview->closeCamera();
+        }
+        if (entry.window)
+        {
+            entry.window->close();
+        }
+    }
+}
 
 void CameraMonitorViewController::setLoadState(LoadState s)
 {
@@ -70,6 +123,7 @@ void CameraMonitorViewController::init()
     using Emitter = UIViewModelSignalBridge::CameraDirectoryViewModelEmitter;
     auto* e = mCameraDirectoryEmitter.get();
     QObject::connect(e, &Emitter::signals_onCameraDirectoryReady,       this, &CameraMonitorViewController::onCameraDirectoryReady);
+    QObject::connect(e, &Emitter::signals_onCameraDirectoryInvalidated, this, &CameraMonitorViewController::onCameraDirectoryInvalidated);
     QObject::connect(e, &Emitter::signals_onCameraDirectoryLoadFailed,  this, &CameraMonitorViewController::onCameraDirectoryLoadFailed);
     QObject::connect(e, &Emitter::signals_onCurrentCameraChanged,       this, &CameraMonitorViewController::onCurrentCameraChanged);
     QObject::connect(e, &Emitter::signals_onCameraGroupsAdded,       this, &CameraMonitorViewController::onCameraGroupsAdded);
@@ -89,7 +143,7 @@ void CameraMonitorViewController::init()
 
 void CameraMonitorViewController::selectNode(const QString& nodeId)
 {
-    if (!mCameraDirectoryViewModel)
+    if (!isCurrentDirectoryToken(mDirectoryToken))
     {
         return;
     }
@@ -98,7 +152,7 @@ void CameraMonitorViewController::selectNode(const QString& nodeId)
 
 bool CameraMonitorViewController::canDropOnNode(const QString& srcId, const QString& targetParentId) const
 {
-    if (!mCameraDirectoryViewModel)
+    if (!isCurrentDirectoryToken(mDirectoryToken))
     {
         return false;
     }
@@ -107,7 +161,7 @@ bool CameraMonitorViewController::canDropOnNode(const QString& srcId, const QStr
 
 void CameraMonitorViewController::moveCameraNode(const QString& srcId, const QString& targetParentId)
 {
-    if (!mCameraDirectoryViewModel)
+    if (!isCurrentDirectoryToken(mDirectoryToken))
     {
         return;
     }
@@ -120,7 +174,7 @@ void CameraMonitorViewController::moveCameraNode(const QString& srcId, const QSt
 
 bool CameraMonitorViewController::canAddUnder(const QString& parentId, int nodeType) const
 {
-    if (!mCameraDirectoryViewModel)
+    if (!isCurrentDirectoryToken(mDirectoryToken))
     {
         return false;
     }
@@ -131,7 +185,7 @@ bool CameraMonitorViewController::canAddUnder(const QString& parentId, int nodeT
 
 bool CameraMonitorViewController::canRemove(const QString& nodeId) const
 {
-    if (!mCameraDirectoryViewModel)
+    if (!isCurrentDirectoryToken(mDirectoryToken))
     {
         return false;
     }
@@ -193,6 +247,10 @@ QVariantList CameraMonitorViewController::contextMenuModel(const QString& nodeId
 
 void CameraMonitorViewController::handleContextAction(const QString& action, const QString& nodeId, int nodeType)
 {
+    if (!isCurrentDirectoryToken(mDirectoryToken))
+    {
+        return;
+    }
     if (action == QLatin1String("add_group"))
     {
         openEditDialog(QStringLiteral("add_group"), nodeId, QString{}, 0, QString{});
@@ -219,10 +277,12 @@ void CameraMonitorViewController::openEditDialog(const QString& mode, const QStr
     {
         return;
     }
+    const auto token = mDirectoryToken;
     auto win = getViewFactory()->createQmlWindow(
         kCameraEditDialogQml,
         {
             { QStringLiteral("controller"),  QVariant::fromValue<QObject*>(this) },
+            { QStringLiteral("directoryToken"), token },
             { QStringLiteral("mode"),        mode },
             { QStringLiteral("parentId"),    parentId },
             { QStringLiteral("editId"),      editId },
@@ -233,6 +293,12 @@ void CameraMonitorViewController::openEditDialog(const QString& mode, const QStr
     {
         return;
     }
+    if (!isCurrentDirectoryToken(token))
+    {
+        win->close();
+        return;
+    }
+    trackDirectoryWindow(win);
     UIUtilities::WindowGeometry::centerOnParentWhenShown(win);
     win->show();
 }
@@ -244,23 +310,31 @@ void CameraMonitorViewController::openDeleteDialog(const QString& nodeId)
     {
         return;
     }
+    const auto token = mDirectoryToken;
     auto win = getViewFactory()->createQmlWindow(
         kCameraDeleteDialogQml,
         {
             { QStringLiteral("controller"), QVariant::fromValue<QObject*>(this) },
+            { QStringLiteral("directoryToken"), token },
             { QStringLiteral("targetId"),   nodeId },
         });
     if (!win)
     {
         return;
     }
+    if (!isCurrentDirectoryToken(token))
+    {
+        win->close();
+        return;
+    }
+    trackDirectoryWindow(win);
     UIUtilities::WindowGeometry::centerOnParentWhenShown(win);
     win->show();
 }
 
 void CameraMonitorViewController::addGroup(const QString& parentId, const QVariantMap& fields)
 {
-    if (!mCameraDirectoryViewModel)
+    if (!isCurrentDirectoryToken(mDirectoryToken))
     {
         return;
     }
@@ -281,7 +355,7 @@ void CameraMonitorViewController::addGroup(const QString& parentId, const QVaria
 
 void CameraMonitorViewController::addCamera(const QString& parentId, const QVariantMap& fields)
 {
-    if (!mCameraDirectoryViewModel)
+    if (!isCurrentDirectoryToken(mDirectoryToken))
     {
         return;
     }
@@ -321,7 +395,7 @@ void CameraMonitorViewController::addCamera(const QString& parentId, const QVari
 
 void CameraMonitorViewController::updateNode(const QString& nodeId, const QVariantMap& fields)
 {
-    if (!mCameraDirectoryViewModel || nodeId.isEmpty())
+    if (!isCurrentDirectoryToken(mDirectoryToken) || nodeId.isEmpty())
     {
         return;
     }
@@ -359,7 +433,7 @@ void CameraMonitorViewController::updateNode(const QString& nodeId, const QVaria
 
 void CameraMonitorViewController::removeNode(const QString& nodeId)
 {
-    if (!mCameraDirectoryViewModel || nodeId.isEmpty())
+    if (!isCurrentDirectoryToken(mDirectoryToken) || nodeId.isEmpty())
     {
         return;
     }
@@ -406,15 +480,15 @@ void CameraMonitorViewController::maybeEmitNodeAdded(
     }
 }
 
-QVariantMap CameraMonitorViewController::cameraSourceForNode(const QString& nodeId) const
+QVariantMap CameraMonitorViewController::cameraSourceForNode(const QString& nodeId, const QString& token) const
 {
     QVariantMap result;
-    if (!mCameraDirectoryViewModel || nodeId.isEmpty())
+    if (!isCurrentDirectoryToken(token) || nodeId.isEmpty())
     {
         return result;
     }
     auto srcOpt = mCameraDirectoryViewModel->getCameraSource(nodeId.toStdString());
-    if (!srcOpt)
+    if (!srcOpt || !isCurrentDirectoryToken(token))
     {
         return result;
     }
@@ -437,14 +511,14 @@ QVariantMap CameraMonitorViewController::cameraSourceForNode(const QString& node
     return result;
 }
 
-void CameraMonitorViewController::openCameraWindow(const QString& nodeId)
+void CameraMonitorViewController::openCameraWindow(const QString& nodeId, const QString& token)
 {
-    if (!mCameraDirectoryViewModel || nodeId.isEmpty())
+    if (!isCurrentDirectoryToken(token) || nodeId.isEmpty())
     {
         return;
     }
     auto srcOpt = mCameraDirectoryViewModel->getCameraSource(nodeId.toStdString());
-    if (!srcOpt)
+    if (!srcOpt || !isCurrentDirectoryToken(token))
     {
         UIVIEW_LOG_WARN("openCameraWindow ignored: no source for nodeId=" << nodeId.toStdString());
         return;
@@ -462,8 +536,14 @@ void CameraMonitorViewController::openCameraWindow(const QString& nodeId)
         UIVIEW_LOG_WARN("openCameraWindow: failed to create window");
         return;
     }
+    if (!isCurrentDirectoryToken(token))
+    {
+        win->close();
+        return;
+    }
     auto* mc = UIUtilities::QmlWindowPropertyResolver::resolveObjectAs<MediaCameraViewController>(
         win.data(), "controller");
+    trackDirectoryWindow(win, mc);
     if (!mc)
     {
         UIVIEW_LOG_WARN("openCameraWindow: window has no MediaCameraViewController");
@@ -471,6 +551,15 @@ void CameraMonitorViewController::openCameraWindow(const QString& nodeId)
         return;
     }
     setupController(mc);
+    if (!win)
+    {
+        return;
+    }
+    if (!isCurrentDirectoryToken(token))
+    {
+        win->close();
+        return;
+    }
     std::visit([mc](auto&& s) {
         using T = std::decay_t<decltype(s)>;
         if constexpr (std::is_same_v<T, commonHead::viewModels::model::LocalCameraSource>)
@@ -492,8 +581,12 @@ void CameraMonitorViewController::openCameraWindow(const QString& nodeId)
 void CameraMonitorViewController::onCurrentCameraChanged(const QString& nodeId)
 {
     QString displayName;
-    if (!nodeId.isEmpty() && mCameraDirectoryViewModel)
+    if (!nodeId.isEmpty())
     {
+        if (!isCurrentDirectoryToken(mDirectoryToken))
+        {
+            return;
+        }
         if (auto tree = mCameraDirectoryViewModel->getCameraTree())
         {
             if (auto node = tree->findNodeById(nodeId.toStdString()))
@@ -516,12 +609,39 @@ void CameraMonitorViewController::onCurrentCameraChanged(const QString& nodeId)
 
 void CameraMonitorViewController::onCameraDirectoryReady()
 {
-    UIVIEW_LOG_DEBUG("onCameraDirectoryReady received");
-    if (mCameraTreeModel && mCameraDirectoryViewModel)
+    if (!mCameraTreeModel || !mCameraDirectoryViewModel || !mCameraDirectoryViewModel->isCameraDirectoryReady())
     {
-        mCameraTreeModel->resetFromTree(mCameraDirectoryViewModel->getCameraTree());
+        return;
     }
+
+    const auto generation = mCameraDirectoryViewModel->getDirectoryGeneration();
+    const auto tree = mCameraDirectoryViewModel->getCameraTree();
+    if (!tree || generation != mCameraDirectoryViewModel->getDirectoryGeneration())
+    {
+        return;
+    }
+
+    mDirectoryGeneration = generation;
+    mCameraTreeModel->resetFromTree(tree);
+    setDirectoryToken(mMonitorToken + QLatin1Char('/') + QString::number(static_cast<qulonglong>(generation)));
     setLoadState(Ready);
+}
+
+void CameraMonitorViewController::onCameraDirectoryInvalidated()
+{
+    setDirectoryToken({});
+    setLoadState(Unavailable);
+    if (mCameraTreeModel)
+    {
+        mCameraTreeModel->resetFromTree({});
+    }
+    onCurrentCameraChanged({});
+    mHasPendingMove = false;
+    mPendingMoveParent.clear();
+    mPendingAddId.clear();
+    mPendingAddParent.clear();
+    emit directoryInvalidated();
+    closeDirectoryWindows();
 }
 
 void CameraMonitorViewController::onCameraDirectoryLoadFailed(commonHead::viewModels::model::CameraDirectoryLoadError error)

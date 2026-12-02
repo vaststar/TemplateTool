@@ -99,6 +99,24 @@ struct DATA_WAREHOUSE_SCHEMA_API SettingsTable: public ucf::service::model::DBTa
     static constexpr auto ValField = "Value";
 };
 
+struct DATA_WAREHOUSE_SCHEMA_API RememberedAccountTable: public ucf::service::model::DBTableModel
+{
+    RememberedAccountTable();
+    static constexpr auto TableName = "RememberedAccount";
+    static constexpr auto SlotField = "Slot";
+    static constexpr auto UserIdField = "UserId";
+    static constexpr auto AutoLoginEnabledField = "AutoLoginEnabled";
+    static constexpr auto LastUsedSlot = "last";
+};
+
+struct DATA_WAREHOUSE_SCHEMA_API LocalProfileTable: public ucf::service::model::DBTableModel
+{
+    LocalProfileTable();
+    static constexpr auto TableName = "LocalProfile";
+    static constexpr auto UserIdField = "UserId";
+    static constexpr auto AutoLoginAllowedField = "AutoLoginAllowed";
+};
+
 struct DATA_WAREHOUSE_SCHEMA_API ScreenshotSettingsTable: public ucf::service::model::DBTableModel
 {
     ScreenshotSettingsTable();

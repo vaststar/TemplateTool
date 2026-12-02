@@ -1,6 +1,7 @@
 #include "CameraDirectoryService.h"
 
 #include <ucf/CoreFramework/ICoreFramework.h>
+#include <ucf/services/AccountService/IAccountService.h>
 #include <ucf/services/CameraDirectoryService/CameraDirectoryServiceCreator.h>
 #include <ucf/services/DataWarehouseService/IDataWarehouseService.h>
 #include <ucf/services/MediaService/IMediaService.h>
@@ -22,14 +23,15 @@ public:
     ucf::framework::ICoreFrameworkWPtr getCoreFramework() const;
     CameraDirectoryManager& getManager();
     const CameraDirectoryManager& getManager() const;
+
 private:
     ucf::framework::ICoreFrameworkWPtr mCoreFrameworkWPtr;
-    std::unique_ptr<CameraDirectoryManager> mManager;
+    std::shared_ptr<CameraDirectoryManager> mManager;
 };
 
 CameraDirectoryService::DataPrivate::DataPrivate(ucf::framework::ICoreFrameworkWPtr coreFramework)
     : mCoreFrameworkWPtr(coreFramework)
-    , mManager(std::make_unique<CameraDirectoryManager>(coreFramework))
+    , mManager(std::make_shared<CameraDirectoryManager>(coreFramework))
 {
 }
 
@@ -85,22 +87,47 @@ void CameraDirectoryService::initService()
 
     if (auto coreFramework = mDataPrivate->getCoreFramework().lock())
     {
-        coreFramework->registerCallback(shared_from_this());
-        if (auto dataWarehouseService = coreFramework->getService<ucf::service::IDataWarehouseService>().lock())
+        coreFramework->registerCallback(self);
+        if (auto accountService = coreFramework->getService<IAccountService>().lock())
         {
-            dataWarehouseService->registerCallback(shared_from_this());
+            mDataPrivate->getManager().setSubscription(CameraDirectoryManager::Subscription::Account);
+            accountService->registerCallback(self);
+            if (const auto session = accountService->currentSession())
+            {
+                onUserSessionReady(*session);
+            }
+        }
+        else
+        {
+            mDataPrivate->getManager().setSubscription(CameraDirectoryManager::Subscription::Legacy);
+            if (auto dataWarehouseService = coreFramework->getService<IDataWarehouseService>().lock())
+            {
+                dataWarehouseService->registerCallback(self);
+            }
         }
     }
 }
 
 void CameraDirectoryService::deinitService()
 {
-    if (auto coreFramework = mDataPrivate->getCoreFramework().lock())
+    const auto subscription = mDataPrivate->getManager().deactivate();
+    const auto self = shared_from_this();
+    if (const auto coreFramework = mDataPrivate->getCoreFramework().lock())
     {
-        coreFramework->unRegisterCallback(shared_from_this());
-        if (auto dataWarehouseService = coreFramework->getService<ucf::service::IDataWarehouseService>().lock())
+        coreFramework->unRegisterCallback(self);
+        if (subscription == CameraDirectoryManager::Subscription::Account)
         {
-            dataWarehouseService->unRegisterCallback(shared_from_this());
+            if (const auto account = coreFramework->getService<IAccountService>().lock())
+            {
+                account->unRegisterCallback(self);
+            }
+        }
+        else if (subscription == CameraDirectoryManager::Subscription::Legacy)
+        {
+            if (const auto warehouse = coreFramework->getService<IDataWarehouseService>().lock())
+            {
+                warehouse->unRegisterCallback(self);
+            }
         }
     }
 }
@@ -115,7 +142,8 @@ std::vector<ServiceDependency> CameraDirectoryService::dependencies() const
     return {
         { std::type_index(typeid(IMediaService)), DependencyKind::Required },
         { std::type_index(typeid(IDataWarehouseService)), DependencyKind::Required },
-        { std::type_index(typeid(IClientInfoService)), DependencyKind::Required }
+        { std::type_index(typeid(IClientInfoService)), DependencyKind::Required },
+        { std::type_index(typeid(IAccountService)), DependencyKind::Optional }
     };
 }
 
@@ -131,7 +159,17 @@ void CameraDirectoryService::onCoreFrameworkExit()
 
 void CameraDirectoryService::OnDatabaseInitialized(const std::string& dbId)
 {
-    mDataPrivate->getManager().bindDatabase(dbId);
+    mDataPrivate->getManager().bindLegacyDatabase(dbId);
+}
+
+void CameraDirectoryService::onUserSessionReady(const UserSession& session)
+{
+    mDataPrivate->getManager().onUserSessionReady(session);
+}
+
+void CameraDirectoryService::onUserSessionEnded(const UserSession& session)
+{
+    mDataPrivate->getManager().onUserSessionEnded(session);
 }
 
 // ===== Read =====
@@ -161,9 +199,6 @@ model::ICameraEntryPtr CameraDirectoryService::getCamera(const std::string& node
 }
 
 // ===== Batch write =====
-// Events are not fired here; the Model emits them via the sink after persistence completes,
-// which then routes through this class's onGroupsAdded / onCamerasAdded / ... to translate
-// into outward notifications.
 void CameraDirectoryService::addCameraGroups(const model::CameraGroupArray& groups)
 {
     mDataPrivate->getManager().addCameraGroups(groups);
@@ -264,6 +299,11 @@ void CameraDirectoryService::onRelationsUpdated(const model::CameraDirectoryRela
 void CameraDirectoryService::onRelationsRemoved(const std::vector<std::string>& relationIds, CameraDirectoryNotificationSource /*src*/)
 {
     fireNotification(&ICameraDirectoryServiceCallback::onCameraRelationsRemoved, relationIds);
+}
+
+void CameraDirectoryService::onDirectoryInvalidated()
+{
+    fireNotification(&ICameraDirectoryServiceCallback::onCameraDirectoryInvalidated);
 }
 
 void CameraDirectoryService::onDirectoryLoaded()

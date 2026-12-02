@@ -27,6 +27,7 @@ set(MODULE_DEPENDENCIES_PUBLIC
     CameraDirectoryServiceApi
 )
 set(MODULE_DEPENDENCIES_PRIVATE
+    AccountServiceApi
     DataWarehouseServiceApi
     DataWarehouseSchema
     ClientInfoServiceApi

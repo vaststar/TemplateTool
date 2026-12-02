@@ -30,6 +30,7 @@ set(MODULE_DEPENDENCIES_PUBLIC
     ContactServiceApi
 )
 set(MODULE_DEPENDENCIES_PRIVATE
+    $<BUILD_INTERFACE:AccountServiceApi>
     NetworkServiceApi
     DatabaseClient
     DataWarehouseServiceApi

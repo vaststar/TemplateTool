@@ -4,7 +4,7 @@ namespace db::schema{
 
 std::vector<ucf::service::model::DBTableModel> sharedDatabaseTables()
 {
-    return {SettingsTable{}};
+    return {SettingsTable{}, RememberedAccountTable{}, LocalProfileTable{}};
 }
 
 std::vector<ucf::service::model::DBTableModel> userDatabaseTables()
@@ -96,6 +96,23 @@ SettingsTable::SettingsTable()
     : ucf::service::model::DBTableModel(TableName,{
         {KeyField, "TEXT UNIQUE NOT NULL"},
         {ValField, "INTEGER"}
+    })
+{
+}
+
+RememberedAccountTable::RememberedAccountTable()
+    : ucf::service::model::DBTableModel(TableName,{
+        {SlotField,             "TEXT PRIMARY KEY NOT NULL"},
+        {UserIdField,           "TEXT NOT NULL"},
+        {AutoLoginEnabledField, "INTEGER NOT NULL"}
+    })
+{
+}
+
+LocalProfileTable::LocalProfileTable()
+    : ucf::service::model::DBTableModel(TableName,{
+        {UserIdField,           "TEXT PRIMARY KEY NOT NULL"},
+        {AutoLoginAllowedField, "INTEGER NOT NULL DEFAULT 0"}
     })
 {
 }

@@ -55,8 +55,10 @@ public:
     std::vector<model::ThemeType> getSupportedThemeTypes() const;
 
     // ===== Shared DB lifecycle =====
+    static constexpr auto kSharedDatabaseId = "shared";
     [[nodiscard]] static CLIENT_INFO_SERVICE_IMPL_API InitializeDBResult initializeSharedDatabase(
         IDataWarehouseService& warehouse, const std::filesystem::path& appDataRoot);
+    [[nodiscard]] InitializeDBResult initializeSharedDatabase() const;
     model::SqliteDBConfig getSharedDBConfig() const;
     void                  initializeAppClient();
 
@@ -77,6 +79,7 @@ public:
     void setNotificationSink(std::weak_ptr<IClientInfoNotificationSink> sink);
 
     // ===== Path helpers =====
+    std::filesystem::path getNativeDataStoragePath() const;
     std::string getDataStoragePath() const;
     std::string getLogStoragePath() const;
     std::string getCrashStoragePath() const;

@@ -3,8 +3,6 @@
 #include <variant>
 
 #include <ucf/CoreFramework/ICoreFramework.h>
-#include <ucf/services/ClientInfoService/IClientInfoService.h>
-#include <ucf/services/DataWarehouseService/DatabaseConfig.h>
 #include <ucf/services/DataWarehouseService/DatabaseDataRecord.h>
 #include <ucf/services/DataWarehouseService/DatabaseDataValue.h>
 #include <ucf/services/DataWarehouseService/IDataWarehouseService.h>
@@ -104,38 +102,9 @@ CameraDirectoryDBAccess::CameraDirectoryDBAccess(ucf::framework::ICoreFrameworkW
 {
 }
 
-void CameraDirectoryDBAccess::setDatabaseId(const std::string& dbId)
-{
-    mDatabaseId = dbId;
-}
-
-const std::string& CameraDirectoryDBAccess::getDatabaseId() const
-{
-    return mDatabaseId;
-}
-
-std::string CameraDirectoryDBAccess::resolveDatabaseId() const
-{
-    if (!mDatabaseId.empty())
-    {
-        return mDatabaseId;
-    }
-    auto coreFramework = mCoreFrameworkWPtr.lock();
-    if (!coreFramework)
-    {
-        return {};
-    }
-    auto clientInfoService = coreFramework->getService<ucf::service::IClientInfoService>().lock();
-    if (!clientInfoService)
-    {
-        return {};
-    }
-    return clientInfoService->getSharedDBConfig().getDBId();
-}
-
 // ===== Load =====
 
-void CameraDirectoryDBAccess::loadCameraGroups(LoadGroupsCallback callback) const
+void CameraDirectoryDBAccess::loadCameraGroups(const std::string& dbId, LoadGroupsCallback callback) const
 {
     auto coreFramework = mCoreFrameworkWPtr.lock();
     if (!coreFramework)
@@ -147,7 +116,6 @@ void CameraDirectoryDBAccess::loadCameraGroups(LoadGroupsCallback callback) cons
     {
         return;
     }
-    const std::string dbId = resolveDatabaseId();
     if (dbId.empty())
     {
         return;
@@ -185,7 +153,7 @@ void CameraDirectoryDBAccess::loadCameraGroups(LoadGroupsCallback callback) cons
         });
 }
 
-void CameraDirectoryDBAccess::loadCameras(LoadCamerasCallback callback) const
+void CameraDirectoryDBAccess::loadCameras(const std::string& dbId, LoadCamerasCallback callback) const
 {
     auto coreFramework = mCoreFrameworkWPtr.lock();
     if (!coreFramework)
@@ -197,7 +165,6 @@ void CameraDirectoryDBAccess::loadCameras(LoadCamerasCallback callback) const
     {
         return;
     }
-    const std::string dbId = resolveDatabaseId();
     if (dbId.empty())
     {
         return;
@@ -260,7 +227,7 @@ void CameraDirectoryDBAccess::loadCameras(LoadCamerasCallback callback) const
         });
 }
 
-void CameraDirectoryDBAccess::loadCameraRelations(LoadRelationsCallback callback) const
+void CameraDirectoryDBAccess::loadCameraRelations(const std::string& dbId, LoadRelationsCallback callback) const
 {
     auto coreFramework = mCoreFrameworkWPtr.lock();
     if (!coreFramework)
@@ -272,7 +239,6 @@ void CameraDirectoryDBAccess::loadCameraRelations(LoadRelationsCallback callback
     {
         return;
     }
-    const std::string dbId = resolveDatabaseId();
     if (dbId.empty())
     {
         return;
@@ -315,7 +281,7 @@ void CameraDirectoryDBAccess::loadCameraRelations(LoadRelationsCallback callback
 
 // ===== Persist =====
 
-void CameraDirectoryDBAccess::insertCameraGroups(const model::CameraGroupArray& groups) const
+void CameraDirectoryDBAccess::insertCameraGroups(const std::string& dbId, const model::CameraGroupArray& groups) const
 {
     if (groups.empty())
     {
@@ -331,7 +297,6 @@ void CameraDirectoryDBAccess::insertCameraGroups(const model::CameraGroupArray& 
     {
         return;
     }
-    const std::string dbId = resolveDatabaseId();
     if (dbId.empty())
     {
         return;
@@ -358,7 +323,7 @@ void CameraDirectoryDBAccess::insertCameraGroups(const model::CameraGroupArray& 
         values);
 }
 
-void CameraDirectoryDBAccess::updateCameraGroup(const model::ICameraGroupPtr& group) const
+void CameraDirectoryDBAccess::updateCameraGroup(const std::string& dbId, const model::ICameraGroupPtr& group) const
 {
     if (!group)
     {
@@ -374,7 +339,6 @@ void CameraDirectoryDBAccess::updateCameraGroup(const model::ICameraGroupPtr& gr
     {
         return;
     }
-    const std::string dbId = resolveDatabaseId();
     if (dbId.empty())
     {
         return;
@@ -397,7 +361,7 @@ void CameraDirectoryDBAccess::updateCameraGroup(const model::ICameraGroupPtr& gr
         });
 }
 
-void CameraDirectoryDBAccess::deleteCameraGroup(const std::string& nodeId) const
+void CameraDirectoryDBAccess::deleteCameraGroup(const std::string& dbId, const std::string& nodeId) const
 {
     auto coreFramework = mCoreFrameworkWPtr.lock();
     if (!coreFramework)
@@ -409,7 +373,6 @@ void CameraDirectoryDBAccess::deleteCameraGroup(const std::string& nodeId) const
     {
         return;
     }
-    const std::string dbId = resolveDatabaseId();
     if (dbId.empty())
     {
         return;
@@ -423,7 +386,7 @@ void CameraDirectoryDBAccess::deleteCameraGroup(const std::string& nodeId) const
         });
 }
 
-void CameraDirectoryDBAccess::insertCameras(const model::CameraEntryArray& cameras) const
+void CameraDirectoryDBAccess::insertCameras(const std::string& dbId, const model::CameraEntryArray& cameras) const
 {
     if (cameras.empty())
     {
@@ -439,7 +402,6 @@ void CameraDirectoryDBAccess::insertCameras(const model::CameraEntryArray& camer
     {
         return;
     }
-    const std::string dbId = resolveDatabaseId();
     if (dbId.empty())
     {
         return;
@@ -469,7 +431,7 @@ void CameraDirectoryDBAccess::insertCameras(const model::CameraEntryArray& camer
         values);
 }
 
-void CameraDirectoryDBAccess::updateCamera(const model::ICameraEntryPtr& entry) const
+void CameraDirectoryDBAccess::updateCamera(const std::string& dbId, const model::ICameraEntryPtr& entry) const
 {
     if (!entry)
     {
@@ -485,7 +447,6 @@ void CameraDirectoryDBAccess::updateCamera(const model::ICameraEntryPtr& entry) 
     {
         return;
     }
-    const std::string dbId = resolveDatabaseId();
     if (dbId.empty())
     {
         return;
@@ -521,7 +482,7 @@ void CameraDirectoryDBAccess::updateCamera(const model::ICameraEntryPtr& entry) 
         });
 }
 
-void CameraDirectoryDBAccess::deleteCamera(const std::string& nodeId) const
+void CameraDirectoryDBAccess::deleteCamera(const std::string& dbId, const std::string& nodeId) const
 {
     auto coreFramework = mCoreFrameworkWPtr.lock();
     if (!coreFramework)
@@ -533,7 +494,6 @@ void CameraDirectoryDBAccess::deleteCamera(const std::string& nodeId) const
     {
         return;
     }
-    const std::string dbId = resolveDatabaseId();
     if (dbId.empty())
     {
         return;
@@ -547,7 +507,7 @@ void CameraDirectoryDBAccess::deleteCamera(const std::string& nodeId) const
         });
 }
 
-void CameraDirectoryDBAccess::insertCameraRelations(const model::CameraDirectoryRelationArray& relations) const
+void CameraDirectoryDBAccess::insertCameraRelations(const std::string& dbId, const model::CameraDirectoryRelationArray& relations) const
 {
     if (relations.empty())
     {
@@ -563,7 +523,6 @@ void CameraDirectoryDBAccess::insertCameraRelations(const model::CameraDirectory
     {
         return;
     }
-    const std::string dbId = resolveDatabaseId();
     if (dbId.empty())
     {
         return;
@@ -592,7 +551,7 @@ void CameraDirectoryDBAccess::insertCameraRelations(const model::CameraDirectory
         values);
 }
 
-void CameraDirectoryDBAccess::updateCameraRelation(const model::ICameraDirectoryRelationPtr& relation) const
+void CameraDirectoryDBAccess::updateCameraRelation(const std::string& dbId, const model::ICameraDirectoryRelationPtr& relation) const
 {
     if (!relation)
     {
@@ -608,7 +567,6 @@ void CameraDirectoryDBAccess::updateCameraRelation(const model::ICameraDirectory
     {
         return;
     }
-    const std::string dbId = resolveDatabaseId();
     if (dbId.empty())
     {
         return;
@@ -631,7 +589,7 @@ void CameraDirectoryDBAccess::updateCameraRelation(const model::ICameraDirectory
         });
 }
 
-void CameraDirectoryDBAccess::deleteCameraRelation(const std::string& relationId) const
+void CameraDirectoryDBAccess::deleteCameraRelation(const std::string& dbId, const std::string& relationId) const
 {
     auto coreFramework = mCoreFrameworkWPtr.lock();
     if (!coreFramework)
@@ -643,7 +601,6 @@ void CameraDirectoryDBAccess::deleteCameraRelation(const std::string& relationId
     {
         return;
     }
-    const std::string dbId = resolveDatabaseId();
     if (dbId.empty())
     {
         return;

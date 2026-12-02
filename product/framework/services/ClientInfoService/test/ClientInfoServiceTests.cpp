@@ -3,8 +3,10 @@
 #include <filesystem>
 #include <random>
 #include <string>
+#include <typeindex>
 
 #include <fakes/ucf/CoreFramework/FakeCoreFramework.h>
+#include <fakes/ucf/services/FakeClientInfoService.h>
 #include <ucf/services/ClientInfoService/ClientInfoServiceCreator.h>
 #include <ucf/services/ClientInfoService/IClientInfoService.h>
 #include <ucf/services/DataWarehouseSchema/DataWarehouseSchemas.h>
@@ -14,7 +16,7 @@
 #include <ucf/services/DataWarehouseService/IDataWarehouseService.h>
 #include <ucf/utilities/FilePathUtils/FilePathUtils.h>
 
-#include "AccountManager.h"
+#include "AccountDBAccess.h"
 #include "ClientInfoManager.h"
 
 #if defined(_WIN32)
@@ -110,7 +112,7 @@ struct TemporaryDataDirectory
 
 } // namespace
 
-TEST_CASE("Client and account managers prepare separate databases", "[ClientInfoService][Storage]")
+TEST_CASE("Client and account storage prepare separate databases", "[ClientInfoService][Storage]")
 {
     using namespace ucf::service;
     using db::schema::SettingsTable;
@@ -126,7 +128,17 @@ TEST_CASE("Client and account managers prepare separate databases", "[ClientInfo
         {SettingsTable::KeyField, SettingsTable::ValField}, {{"Language", 2}}));
 
     REQUIRE(ClientInfoManager::initializeSharedDatabase(*warehouse, dataRoot) == InitializeDBResult::Created);
-    const AccountManager accounts(*warehouse, dataRoot);
+    const auto fakeCoreFramework = std::make_shared<ucf::framework::fakes::FakeCoreFramework>();
+    const auto clientInfo = std::make_shared<fakes::FakeClientInfoService>();
+    ALLOW_CALL(*clientInfo, getAppDataStoragePath())
+        .RETURN(ucf::utilities::FilePathUtils::utf8FromPath(dataRoot));
+    ALLOW_CALL(*fakeCoreFramework, getServiceInternal(ANY(std::type_index)))
+        .WITH(_1 == std::type_index(typeid(IDataWarehouseService)))
+        .RETURN(std::static_pointer_cast<IService>(warehouse));
+    ALLOW_CALL(*fakeCoreFramework, getServiceInternal(ANY(std::type_index)))
+        .WITH(_1 == std::type_index(typeid(IClientInfoService)))
+        .RETURN(std::static_pointer_cast<IService>(clientInfo));
+    const AccountDBAccess accounts(fakeCoreFramework);
     const std::string userA = "00000000-0000-4000-8000-00000000000a";
     const std::string userB = "00000000-0000-4000-8000-00000000000b";
     const auto dbA = accounts.openUserDatabase(userA);

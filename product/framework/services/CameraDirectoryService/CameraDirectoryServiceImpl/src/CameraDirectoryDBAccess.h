@@ -30,33 +30,26 @@ public:
     CameraDirectoryDBAccess& operator=(CameraDirectoryDBAccess&&) = delete;
 
 public:
-    void setDatabaseId(const std::string& dbId);
-    const std::string& getDatabaseId() const;
-
     // ===== Load (async) =====
-    void loadCameraGroups(LoadGroupsCallback callback) const;
-    void loadCameras(LoadCamerasCallback callback) const;
-    void loadCameraRelations(LoadRelationsCallback callback) const;
+    void loadCameraGroups(const std::string& dbId, LoadGroupsCallback callback) const;
+    void loadCameras(const std::string& dbId, LoadCamerasCallback callback) const;
+    void loadCameraRelations(const std::string& dbId, LoadRelationsCallback callback) const;
 
     // ===== Persist (sync) =====
-    void insertCameraGroups(const model::CameraGroupArray& groups) const;
-    void updateCameraGroup(const model::ICameraGroupPtr& group) const;
-    void deleteCameraGroup(const std::string& nodeId) const;
+    void insertCameraGroups(const std::string& dbId, const model::CameraGroupArray& groups) const;
+    void updateCameraGroup(const std::string& dbId, const model::ICameraGroupPtr& group) const;
+    void deleteCameraGroup(const std::string& dbId, const std::string& nodeId) const;
 
-    void insertCameras(const model::CameraEntryArray& cameras) const;
-    void updateCamera(const model::ICameraEntryPtr& entry) const;
-    void deleteCamera(const std::string& nodeId) const;
+    void insertCameras(const std::string& dbId, const model::CameraEntryArray& cameras) const;
+    void updateCamera(const std::string& dbId, const model::ICameraEntryPtr& entry) const;
+    void deleteCamera(const std::string& dbId, const std::string& nodeId) const;
 
-    void insertCameraRelations(const model::CameraDirectoryRelationArray& relations) const;
-    void updateCameraRelation(const model::ICameraDirectoryRelationPtr& relation) const;
-    void deleteCameraRelation(const std::string& relationId) const;
-
-private:
-    std::string resolveDatabaseId() const;
+    void insertCameraRelations(const std::string& dbId, const model::CameraDirectoryRelationArray& relations) const;
+    void updateCameraRelation(const std::string& dbId, const model::ICameraDirectoryRelationPtr& relation) const;
+    void deleteCameraRelation(const std::string& dbId, const std::string& relationId) const;
 
 private:
     const ucf::framework::ICoreFrameworkWPtr mCoreFrameworkWPtr;
-    std::string mDatabaseId;  // Set by Manager when the database is reported ready; falls back to ClientInfoService when empty.
 };
 
 } // namespace ucf::service

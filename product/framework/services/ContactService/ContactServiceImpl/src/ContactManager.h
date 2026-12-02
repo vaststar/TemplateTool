@@ -1,10 +1,12 @@
 #pragma once
 
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include <ucf/services/AccountService/AccountTypes.h>
 #include <ucf/utilities/SinkNotifier/SinkNotifier.h>
 
 #include "ContactEntities.h"
@@ -22,8 +24,10 @@ namespace ucf::service {
 
 class ContactModel;
 
-// Business orchestration layer; today a thin forwarder onto ContactModel.
-class ContactManager final : public ucf::utilities::SinkNotifier<IContactNotificationSink>
+// Selects the directory used by the current service and delegates its data operations.
+class ContactManager final
+    : public ucf::utilities::SinkNotifier<IContactNotificationSink>
+    , public std::enable_shared_from_this<ContactManager>
 {
 public:
     explicit ContactManager(ucf::framework::ICoreFrameworkWPtr coreFramework);
@@ -57,17 +61,32 @@ public:
     std::vector<std::string> removeContactRelations(const std::vector<std::string>& relationIds);
 
     // ===== Lifecycle =====
-    void bindDatabase(const std::string& databaseId);
+    void bindLegacyDatabase(const std::string& dbId);
+    void enableAccountSessions();
+    bool startSession(const UserSession& session);
+    bool endSession(const UserSession& session);
+    bool endPreviousSession(const UserSession& nextSession);
     void loadContactDirectory();
     bool isContactDirectoryReady() const;
 
-    // Forwarded to the Model; the base SinkNotifier keeps a weak_ptr copy for future business-level events.
-    void setNotificationSink(std::weak_ptr<IContactNotificationSink> sink);
-
 private:
-    const ucf::framework::ICoreFrameworkWPtr      mCoreFrameworkWPtr;
-    const std::unique_ptr<ContactModel>           mContactModel;
+    std::string legacyDatabaseId() const;
+    void releaseSessionLocked();
+    bool matchesSessionLocked(const UserSession& session) const;
+    bool isCurrentSession(const UserSession& session) const;
+
+    template <typename Entries, typename Method, typename Event>
+    Entries writeContacts(const Entries& entries, Method method, Event event);
+
+    const ucf::framework::ICoreFrameworkWPtr mCoreFrameworkWPtr;
+    const std::unique_ptr<ContactModel> mContactModel;
     const std::unique_ptr<ucf::adapter::ContactAdapter> mContactAdapter;
+
+    // Keeps writes and session changes serialized, including the database call.
+    mutable std::mutex mMutex;
+    // An empty scope is the legacy directory before its database-ready event.
+    std::optional<UserSession> mSession{std::in_place};
+    bool mUsesAccountSessions = false;
 };
 
 } // namespace ucf::service

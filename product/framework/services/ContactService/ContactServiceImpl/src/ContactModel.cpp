@@ -1,5 +1,6 @@
 #include "ContactModel.h"
 
+#include <atomic>
 #include <utility>
 
 #include <ucf/utilities/UUIDUtils/UUIDUtils.h>
@@ -18,12 +19,16 @@ ContactModel::~ContactModel() = default;
 
 // ===== Read =====
 
-model::PersonContactArray ContactModel::getPersonContacts() const
+model::PersonContactArray ContactModel::getPersonContacts(const std::string& userId) const
 {
     model::PersonContactArray result;
-    std::scoped_lock lock(mMutex);
-    result.reserve(mPersonContacts.size());
-    for (const auto& [_, p] : mPersonContacts)
+    const auto* directory = findDirectory(userId);
+    if (!directory)
+    {
+        return {};
+    }
+    result.reserve(directory->personContacts.size());
+    for (const auto& [_, p] : directory->personContacts)
     {
         result.push_back(p);
     }
@@ -31,12 +36,17 @@ model::PersonContactArray ContactModel::getPersonContacts() const
 }
 
 model::GroupContactArray ContactModel::getGroupContacts(
+    const std::string& userId,
     std::optional<model::IGroupContact::GroupType> groupType) const
 {
     model::GroupContactArray result;
-    std::scoped_lock lock(mMutex);
-    result.reserve(mGroupContacts.size());
-    for (const auto& [_, g] : mGroupContacts)
+    const auto* directory = findDirectory(userId);
+    if (!directory)
+    {
+        return {};
+    }
+    result.reserve(directory->groupContacts.size());
+    for (const auto& [_, g] : directory->groupContacts)
     {
         if (groupType.has_value() && g->getGroupType() != *groupType)
         {
@@ -48,12 +58,17 @@ model::GroupContactArray ContactModel::getGroupContacts(
 }
 
 model::ContactRelationArray ContactModel::getContactRelations(
+    const std::string& userId,
     std::optional<model::IContactRelation::RelationType> relationType) const
 {
     model::ContactRelationArray result;
-    std::scoped_lock lock(mMutex);
-    result.reserve(mContactRelations.size());
-    for (const auto& [_, r] : mContactRelations)
+    const auto* directory = findDirectory(userId);
+    if (!directory)
+    {
+        return {};
+    }
+    result.reserve(directory->contactRelations.size());
+    for (const auto& [_, r] : directory->contactRelations)
     {
         if (relationType.has_value() && r->getRelationType() != *relationType)
         {
@@ -64,22 +79,30 @@ model::ContactRelationArray ContactModel::getContactRelations(
     return result;
 }
 
-model::IPersonContactPtr ContactModel::getPersonContact(const std::string& contactId) const
+model::IPersonContactPtr ContactModel::getPersonContact(const std::string& userId, const std::string& contactId) const
 {
-    std::scoped_lock lock(mMutex);
-    auto it = mPersonContacts.find(contactId);
-    if (it == mPersonContacts.end())
+    const auto* directory = findDirectory(userId);
+    if (!directory)
+    {
+        return {};
+    }
+    auto it = directory->personContacts.find(contactId);
+    if (it == directory->personContacts.end())
     {
         return nullptr;
     }
     return it->second;
 }
 
-model::IGroupContactPtr ContactModel::getGroupContact(const std::string& contactId) const
+model::IGroupContactPtr ContactModel::getGroupContact(const std::string& userId, const std::string& contactId) const
 {
-    std::scoped_lock lock(mMutex);
-    auto it = mGroupContacts.find(contactId);
-    if (it == mGroupContacts.end())
+    const auto* directory = findDirectory(userId);
+    if (!directory)
+    {
+        return {};
+    }
+    auto it = directory->groupContacts.find(contactId);
+    if (it == directory->groupContacts.end())
     {
         return nullptr;
     }
@@ -88,11 +111,10 @@ model::IGroupContactPtr ContactModel::getGroupContact(const std::string& contact
 
 // ===== Memory primitives =====
 
-model::PersonContactArray ContactModel::addPersonContactsInMemory(const model::PersonContactArray& persons)
+model::PersonContactArray ContactModel::addPersonContactsInMemory(DirectoryState& directory, const model::PersonContactArray& persons)
 {
     model::PersonContactArray accepted;
     accepted.reserve(persons.size());
-    std::scoped_lock lock(mMutex);
     for (const auto& p : persons)
     {
         if (!p)
@@ -100,7 +122,7 @@ model::PersonContactArray ContactModel::addPersonContactsInMemory(const model::P
             continue;
         }
         const std::string contactId = p->getContactId();
-        if (contactId.empty() || mPersonContacts.find(contactId) != mPersonContacts.end())
+        if (contactId.empty() || directory.personContacts.find(contactId) != directory.personContacts.end())
         {
             continue;
         }
@@ -112,25 +134,24 @@ model::PersonContactArray ContactModel::addPersonContactsInMemory(const model::P
         impl->setPhone(p->getPhone());
         impl->setEmail(p->getEmail());
         impl->setContactStatus(p->getContactStatus());
-        mPersonContacts.emplace(contactId, impl);
+        directory.personContacts.emplace(contactId, impl);
         accepted.push_back(impl);
     }
     return accepted;
 }
 
-model::PersonContactArray ContactModel::updatePersonContactsInMemory(const model::PersonContactArray& persons)
+model::PersonContactArray ContactModel::updatePersonContactsInMemory(DirectoryState& directory, const model::PersonContactArray& persons)
 {
     model::PersonContactArray accepted;
     accepted.reserve(persons.size());
-    std::scoped_lock lock(mMutex);
     for (const auto& p : persons)
     {
         if (!p)
         {
             continue;
         }
-        auto it = mPersonContacts.find(p->getContactId());
-        if (it == mPersonContacts.end())
+        auto it = directory.personContacts.find(p->getContactId());
+        if (it == directory.personContacts.end())
         {
             continue;
         }
@@ -146,14 +167,13 @@ model::PersonContactArray ContactModel::updatePersonContactsInMemory(const model
     return accepted;
 }
 
-std::vector<std::string> ContactModel::removePersonContactsInMemory(const std::vector<std::string>& contactIds)
+std::vector<std::string> ContactModel::removePersonContactsInMemory(DirectoryState& directory, const std::vector<std::string>& contactIds)
 {
     std::vector<std::string> accepted;
     accepted.reserve(contactIds.size());
-    std::scoped_lock lock(mMutex);
     for (const auto& id : contactIds)
     {
-        if (mPersonContacts.erase(id) > 0)
+        if (directory.personContacts.erase(id) > 0)
         {
             accepted.push_back(id);
         }
@@ -161,11 +181,10 @@ std::vector<std::string> ContactModel::removePersonContactsInMemory(const std::v
     return accepted;
 }
 
-model::GroupContactArray ContactModel::addGroupContactsInMemory(const model::GroupContactArray& groups)
+model::GroupContactArray ContactModel::addGroupContactsInMemory(DirectoryState& directory, const model::GroupContactArray& groups)
 {
     model::GroupContactArray accepted;
     accepted.reserve(groups.size());
-    std::scoped_lock lock(mMutex);
     for (const auto& g : groups)
     {
         if (!g)
@@ -173,7 +192,7 @@ model::GroupContactArray ContactModel::addGroupContactsInMemory(const model::Gro
             continue;
         }
         const std::string contactId = g->getContactId();
-        if (contactId.empty() || mGroupContacts.find(contactId) != mGroupContacts.end())
+        if (contactId.empty() || directory.groupContacts.find(contactId) != directory.groupContacts.end())
         {
             continue;
         }
@@ -214,25 +233,24 @@ model::GroupContactArray ContactModel::addGroupContactsInMemory(const model::Gro
                 dstTeam->setMission(srcTeam->getMission());
             }
         }
-        mGroupContacts.emplace(contactId, impl);
+        directory.groupContacts.emplace(contactId, impl);
         accepted.push_back(impl);
     }
     return accepted;
 }
 
-model::GroupContactArray ContactModel::updateGroupContactsInMemory(const model::GroupContactArray& groups)
+model::GroupContactArray ContactModel::updateGroupContactsInMemory(DirectoryState& directory, const model::GroupContactArray& groups)
 {
     model::GroupContactArray accepted;
     accepted.reserve(groups.size());
-    std::scoped_lock lock(mMutex);
     for (const auto& g : groups)
     {
         if (!g)
         {
             continue;
         }
-        auto it = mGroupContacts.find(g->getContactId());
-        if (it == mGroupContacts.end())
+        auto it = directory.groupContacts.find(g->getContactId());
+        if (it == directory.groupContacts.end())
         {
             continue;
         }
@@ -266,14 +284,13 @@ model::GroupContactArray ContactModel::updateGroupContactsInMemory(const model::
     return accepted;
 }
 
-std::vector<std::string> ContactModel::removeGroupContactsInMemory(const std::vector<std::string>& contactIds)
+std::vector<std::string> ContactModel::removeGroupContactsInMemory(DirectoryState& directory, const std::vector<std::string>& contactIds)
 {
     std::vector<std::string> accepted;
     accepted.reserve(contactIds.size());
-    std::scoped_lock lock(mMutex);
     for (const auto& id : contactIds)
     {
-        if (mGroupContacts.erase(id) > 0)
+        if (directory.groupContacts.erase(id) > 0)
         {
             accepted.push_back(id);
         }
@@ -281,11 +298,10 @@ std::vector<std::string> ContactModel::removeGroupContactsInMemory(const std::ve
     return accepted;
 }
 
-model::ContactRelationArray ContactModel::addContactRelationsInMemory(const model::ContactRelationArray& relations)
+model::ContactRelationArray ContactModel::addContactRelationsInMemory(DirectoryState& directory, const model::ContactRelationArray& relations)
 {
     model::ContactRelationArray accepted;
     accepted.reserve(relations.size());
-    std::scoped_lock lock(mMutex);
     for (const auto& r : relations)
     {
         if (!r)
@@ -306,33 +322,32 @@ model::ContactRelationArray ContactModel::addContactRelationsInMemory(const mode
         {
             relationId = ucf::utilities::UUIDUtils::generateUUID();
         }
-        if (mContactRelations.find(relationId) != mContactRelations.end())
+        if (directory.contactRelations.find(relationId) != directory.contactRelations.end())
         {
             continue;
         }
         auto impl = std::make_shared<model::ContactRelation>(relationId, childId, parentId);
         impl->setRelationType(type);
-        mContactRelations.emplace(relationId, impl);
+        directory.contactRelations.emplace(relationId, impl);
         accepted.push_back(impl);
     }
     return accepted;
 }
 
-model::ContactRelationArray ContactModel::updateContactRelationsInMemory(const model::ContactRelationArray& relations)
+model::ContactRelationArray ContactModel::updateContactRelationsInMemory(DirectoryState& directory, const model::ContactRelationArray& relations)
 {
     // Identify each row by its relationId; mutable fields are parentId and relationType
     // (a "move" ⇒ change parentId; a "reclassify" ⇒ change type). Rows whose id is empty
     // or unknown are silently skipped — the caller likely meant to add(), not update().
     model::ContactRelationArray accepted;
     accepted.reserve(relations.size());
-    std::scoped_lock lock(mMutex);
     for (const auto& r : relations)
     {
         if (!r) continue;
         const std::string relationId = r->getRelationId();
         if (relationId.empty()) continue;
-        auto it = mContactRelations.find(relationId);
-        if (it == mContactRelations.end()) continue;
+        auto it = directory.contactRelations.find(relationId);
+        if (it == directory.contactRelations.end()) continue;
         it->second->setParentId(r->getParentId());
         it->second->setRelationType(r->getRelationType());
         accepted.push_back(it->second);
@@ -340,14 +355,13 @@ model::ContactRelationArray ContactModel::updateContactRelationsInMemory(const m
     return accepted;
 }
 
-std::vector<std::string> ContactModel::removeContactRelationsInMemory(const std::vector<std::string>& relationIds)
+std::vector<std::string> ContactModel::removeContactRelationsInMemory(DirectoryState& directory, const std::vector<std::string>& relationIds)
 {
     std::vector<std::string> accepted;
     accepted.reserve(relationIds.size());
-    std::scoped_lock lock(mMutex);
     for (const auto& id : relationIds)
     {
-        if (mContactRelations.erase(id) > 0)
+        if (directory.contactRelations.erase(id) > 0)
         {
             accepted.push_back(id);
         }
@@ -357,351 +371,275 @@ std::vector<std::string> ContactModel::removeContactRelationsInMemory(const std:
 
 // ===== Public write: memory first, then persist =====
 
-void ContactModel::notifyWriteFailure(ContactWriteFailure failure)
+model::PersonContactArray ContactModel::addPersonContacts(
+    const std::string& userId, const std::string& dbId, const model::PersonContactArray& persons,
+    std::vector<ContactWriteFailure>& failures)
 {
-    if (failure.error == ContactWriteError::None || failure.targetIds.empty())
-    {
-        return;
-    }
-    SERVICE_LOG_ERROR("contact database write failed, target:" << static_cast<int>(failure.target)
-                      << ", action:" << static_cast<int>(failure.action)
-                      << ", count:" << failure.targetIds.size()
-                      << ", error:" << static_cast<int>(failure.error));
-    notifySink(&IContactNotificationSink::onContactWriteFailed, failure);
-}
-
-model::PersonContactArray ContactModel::addPersonContacts(const model::PersonContactArray& persons)
-{
-    SERVICE_LOG_DEBUG("addPersonContacts requested, count:" << persons.size());
-    auto accepted = addPersonContactsInMemory(persons);
-    SERVICE_LOG_DEBUG("addPersonContacts accepted, count:" << accepted.size());
+    auto& directory = mUserDirectories[userId];
+    auto accepted = addPersonContactsInMemory(directory, persons);
     if (!accepted.empty())
     {
-        const auto error = mContactDBAccess->insertPersonContacts(accepted);
-        notifySink(&IContactNotificationSink::onPersonContactsAdded, accepted, ContactNotificationSource::Local);
-        std::vector<std::string> ids;
-        ids.reserve(accepted.size());
-        for (const auto& person : accepted)
+        const auto error = mContactDBAccess->insertPersonContacts(dbId, accepted);
+        if (error != ContactWriteError::None)
         {
-            ids.push_back(person->getContactId());
+            directory.persistenceFailed = true;
+            std::vector<std::string> ids;
+            ids.reserve(accepted.size());
+            for (const auto& person : accepted)
+            {
+                ids.push_back(person->getContactId());
+            }
+            failures.push_back({ContactWriteTarget::Person, ContactWriteAction::Add, std::move(ids), error});
         }
-        notifyWriteFailure({ContactWriteTarget::Person, ContactWriteAction::Add, std::move(ids), error});
     }
     return accepted;
 }
 
-model::PersonContactArray ContactModel::updatePersonContacts(const model::PersonContactArray& persons)
+model::PersonContactArray ContactModel::updatePersonContacts(
+    const std::string& userId, const std::string& dbId, const model::PersonContactArray& persons,
+    std::vector<ContactWriteFailure>& failures)
 {
-    SERVICE_LOG_DEBUG("updatePersonContacts requested, count:" << persons.size());
-    auto accepted = updatePersonContactsInMemory(persons);
-    SERVICE_LOG_DEBUG("updatePersonContacts accepted, count:" << accepted.size());
-    std::vector<ContactWriteFailure> failures;
+    auto& directory = mUserDirectories[userId];
+    auto accepted = updatePersonContactsInMemory(directory, persons);
     for (const auto& p : accepted)
     {
-        const auto error = mContactDBAccess->updatePersonContact(p);
+        const auto error = mContactDBAccess->updatePersonContact(dbId, p);
         if (error != ContactWriteError::None)
         {
             failures.push_back({ContactWriteTarget::Person, ContactWriteAction::Update, {p->getContactId()}, error});
         }
     }
-    if (!accepted.empty())
-    {
-        notifySink(&IContactNotificationSink::onPersonContactsUpdated, accepted, ContactNotificationSource::Local);
-    }
-    for (auto& failure : failures)
-    {
-        notifyWriteFailure(std::move(failure));
-    }
+    directory.persistenceFailed |= !failures.empty();
     return accepted;
 }
 
-std::vector<std::string> ContactModel::removePersonContacts(const std::vector<std::string>& contactIds)
+std::vector<std::string> ContactModel::removePersonContacts(
+    const std::string& userId, const std::string& dbId, const std::vector<std::string>& contactIds,
+    std::vector<ContactWriteFailure>& failures)
 {
-    SERVICE_LOG_DEBUG("removePersonContacts requested, count:" << contactIds.size());
-    auto accepted = removePersonContactsInMemory(contactIds);
-    SERVICE_LOG_DEBUG("removePersonContacts accepted, count:" << accepted.size());
-    std::vector<ContactWriteFailure> failures;
+    auto& directory = mUserDirectories[userId];
+    auto accepted = removePersonContactsInMemory(directory, contactIds);
     for (const auto& id : accepted)
     {
-        const auto error = mContactDBAccess->deletePersonContact(id);
+        const auto error = mContactDBAccess->deletePersonContact(dbId, id);
         if (error != ContactWriteError::None)
         {
             failures.push_back({ContactWriteTarget::Person, ContactWriteAction::Remove, {id}, error});
         }
     }
-    if (!accepted.empty())
-    {
-        notifySink(&IContactNotificationSink::onPersonContactsRemoved, accepted, ContactNotificationSource::Local);
-    }
-    for (auto& failure : failures)
-    {
-        notifyWriteFailure(std::move(failure));
-    }
+    directory.persistenceFailed |= !failures.empty();
     return accepted;
 }
 
-model::GroupContactArray ContactModel::addGroupContacts(const model::GroupContactArray& groups)
+model::GroupContactArray ContactModel::addGroupContacts(
+    const std::string& userId, const std::string& dbId, const model::GroupContactArray& groups,
+    std::vector<ContactWriteFailure>& failures)
 {
-    SERVICE_LOG_DEBUG("addGroupContacts requested, count:" << groups.size());
-    auto accepted = addGroupContactsInMemory(groups);
-    SERVICE_LOG_DEBUG("addGroupContacts accepted, count:" << accepted.size());
+    auto& directory = mUserDirectories[userId];
+    auto accepted = addGroupContactsInMemory(directory, groups);
     if (!accepted.empty())
     {
-        const auto error = mContactDBAccess->insertGroupContacts(accepted);
-        notifySink(&IContactNotificationSink::onGroupContactsAdded, accepted, ContactNotificationSource::Local);
-        std::vector<std::string> ids;
-        ids.reserve(accepted.size());
-        for (const auto& group : accepted)
+        const auto error = mContactDBAccess->insertGroupContacts(dbId, accepted);
+        if (error != ContactWriteError::None)
         {
-            ids.push_back(group->getContactId());
+            directory.persistenceFailed = true;
+            std::vector<std::string> ids;
+            ids.reserve(accepted.size());
+            for (const auto& group : accepted)
+            {
+                ids.push_back(group->getContactId());
+            }
+            failures.push_back({ContactWriteTarget::Group, ContactWriteAction::Add, std::move(ids), error});
         }
-        notifyWriteFailure({ContactWriteTarget::Group, ContactWriteAction::Add, std::move(ids), error});
     }
     return accepted;
 }
 
-model::GroupContactArray ContactModel::updateGroupContacts(const model::GroupContactArray& groups)
+model::GroupContactArray ContactModel::updateGroupContacts(
+    const std::string& userId, const std::string& dbId, const model::GroupContactArray& groups,
+    std::vector<ContactWriteFailure>& failures)
 {
-    SERVICE_LOG_DEBUG("updateGroupContacts requested, count:" << groups.size());
-    auto accepted = updateGroupContactsInMemory(groups);
-    SERVICE_LOG_DEBUG("updateGroupContacts accepted, count:" << accepted.size());
-    std::vector<ContactWriteFailure> failures;
+    auto& directory = mUserDirectories[userId];
+    auto accepted = updateGroupContactsInMemory(directory, groups);
     for (const auto& g : accepted)
     {
-        const auto error = mContactDBAccess->updateGroupContact(g);
+        const auto error = mContactDBAccess->updateGroupContact(dbId, g);
         if (error != ContactWriteError::None)
         {
             failures.push_back({ContactWriteTarget::Group, ContactWriteAction::Update, {g->getContactId()}, error});
         }
     }
-    if (!accepted.empty())
-    {
-        notifySink(&IContactNotificationSink::onGroupContactsUpdated, accepted, ContactNotificationSource::Local);
-    }
-    for (auto& failure : failures)
-    {
-        notifyWriteFailure(std::move(failure));
-    }
+    directory.persistenceFailed |= !failures.empty();
     return accepted;
 }
 
-std::vector<std::string> ContactModel::removeGroupContacts(const std::vector<std::string>& contactIds)
+std::vector<std::string> ContactModel::removeGroupContacts(
+    const std::string& userId, const std::string& dbId, const std::vector<std::string>& contactIds,
+    std::vector<ContactWriteFailure>& failures)
 {
-    SERVICE_LOG_DEBUG("removeGroupContacts requested, count:" << contactIds.size());
-    auto accepted = removeGroupContactsInMemory(contactIds);
-    SERVICE_LOG_DEBUG("removeGroupContacts accepted, count:" << accepted.size());
-    std::vector<ContactWriteFailure> failures;
+    auto& directory = mUserDirectories[userId];
+    auto accepted = removeGroupContactsInMemory(directory, contactIds);
     for (const auto& id : accepted)
     {
-        const auto error = mContactDBAccess->deleteGroupContact(id);
+        const auto error = mContactDBAccess->deleteGroupContact(dbId, id);
         if (error != ContactWriteError::None)
         {
             failures.push_back({ContactWriteTarget::Group, ContactWriteAction::Remove, {id}, error});
         }
     }
-    if (!accepted.empty())
-    {
-        notifySink(&IContactNotificationSink::onGroupContactsRemoved, accepted, ContactNotificationSource::Local);
-    }
-    for (auto& failure : failures)
-    {
-        notifyWriteFailure(std::move(failure));
-    }
+    directory.persistenceFailed |= !failures.empty();
     return accepted;
 }
 
-model::ContactRelationArray ContactModel::addContactRelations(const model::ContactRelationArray& relations)
+model::ContactRelationArray ContactModel::addContactRelations(
+    const std::string& userId, const std::string& dbId, const model::ContactRelationArray& relations,
+    std::vector<ContactWriteFailure>& failures)
 {
-    SERVICE_LOG_DEBUG("addContactRelations requested, count:" << relations.size());
-    auto accepted = addContactRelationsInMemory(relations);
-    SERVICE_LOG_DEBUG("addContactRelations accepted, count:" << accepted.size());
+    auto& directory = mUserDirectories[userId];
+    auto accepted = addContactRelationsInMemory(directory, relations);
     if (!accepted.empty())
     {
-        const auto error = mContactDBAccess->insertContactRelations(accepted);
-        notifySink(&IContactNotificationSink::onContactRelationsAdded, accepted, ContactNotificationSource::Local);
-        std::vector<std::string> ids;
-        ids.reserve(accepted.size());
-        for (const auto& relation : accepted)
+        const auto error = mContactDBAccess->insertContactRelations(dbId, accepted);
+        if (error != ContactWriteError::None)
         {
-            ids.push_back(relation->getRelationId());
+            directory.persistenceFailed = true;
+            std::vector<std::string> ids;
+            ids.reserve(accepted.size());
+            for (const auto& relation : accepted)
+            {
+                ids.push_back(relation->getRelationId());
+            }
+            failures.push_back({ContactWriteTarget::Relation, ContactWriteAction::Add, std::move(ids), error});
         }
-        notifyWriteFailure({ContactWriteTarget::Relation, ContactWriteAction::Add, std::move(ids), error});
     }
     return accepted;
 }
 
-model::ContactRelationArray ContactModel::updateContactRelations(const model::ContactRelationArray& relations)
+model::ContactRelationArray ContactModel::updateContactRelations(
+    const std::string& userId, const std::string& dbId, const model::ContactRelationArray& relations,
+    std::vector<ContactWriteFailure>& failures)
 {
-    SERVICE_LOG_DEBUG("updateContactRelations requested, count:" << relations.size());
-    auto accepted = updateContactRelationsInMemory(relations);
-    SERVICE_LOG_DEBUG("updateContactRelations accepted, count:" << accepted.size());
-    std::vector<ContactWriteFailure> failures;
+    auto& directory = mUserDirectories[userId];
+    auto accepted = updateContactRelationsInMemory(directory, relations);
     for (const auto& r : accepted)
     {
-        const auto error = mContactDBAccess->updateContactRelation(r);
+        const auto error = mContactDBAccess->updateContactRelation(dbId, r);
         if (error != ContactWriteError::None)
         {
             failures.push_back({ContactWriteTarget::Relation, ContactWriteAction::Update, {r->getRelationId()}, error});
         }
     }
-    if (!accepted.empty())
-    {
-        notifySink(&IContactNotificationSink::onContactRelationsUpdated, accepted, ContactNotificationSource::Local);
-    }
-    for (auto& failure : failures)
-    {
-        notifyWriteFailure(std::move(failure));
-    }
+    directory.persistenceFailed |= !failures.empty();
     return accepted;
 }
 
-std::vector<std::string> ContactModel::removeContactRelations(const std::vector<std::string>& relationIds)
+std::vector<std::string> ContactModel::removeContactRelations(
+    const std::string& userId, const std::string& dbId, const std::vector<std::string>& relationIds,
+    std::vector<ContactWriteFailure>& failures)
 {
-    SERVICE_LOG_DEBUG("removeContactRelations requested, count:" << relationIds.size());
-    auto accepted = removeContactRelationsInMemory(relationIds);
-    SERVICE_LOG_DEBUG("removeContactRelations accepted, count:" << accepted.size());
-    std::vector<ContactWriteFailure> failures;
+    auto& directory = mUserDirectories[userId];
+    auto accepted = removeContactRelationsInMemory(directory, relationIds);
     for (const auto& id : accepted)
     {
-        const auto error = mContactDBAccess->deleteContactRelation(id);
+        const auto error = mContactDBAccess->deleteContactRelation(dbId, id);
         if (error != ContactWriteError::None)
         {
             failures.push_back({ContactWriteTarget::Relation, ContactWriteAction::Remove, {id}, error});
         }
     }
-    if (!accepted.empty())
-    {
-        notifySink(&IContactNotificationSink::onContactRelationsRemoved, accepted, ContactNotificationSource::Local);
-    }
-    for (auto& failure : failures)
-    {
-        notifyWriteFailure(std::move(failure));
-    }
+    directory.persistenceFailed |= !failures.empty();
     return accepted;
 }
 
-// ===== Lifecycle =====
+// ===== Directory data =====
 
-void ContactModel::bindDatabase(const std::string& databaseId)
+const ContactModel::DirectoryState* ContactModel::findDirectory(const std::string& userId) const
 {
-    if (databaseId.empty())
+    const auto it = mUserDirectories.find(userId);
+    return it == mUserDirectories.end() ? nullptr : &it->second;
+}
+
+void ContactModel::prepareDirectory(const std::string& userId, const std::string& dbId)
+{
+    auto& directory = mUserDirectories[userId];
+    if (!directory.dbId.empty() && directory.dbId != dbId)
     {
-        SERVICE_LOG_ERROR("bindDatabase ignored: empty databaseId");
-        return;
+        directory = {};
     }
-
-    if (auto expected = LoadStage::Uninit; !mLoadStage.compare_exchange_strong(expected, LoadStage::DbBound))
+    directory.dbId = dbId;
+    if (directory.loadStage == LoadStage::Ready)
     {
-        const auto& current = mContactDBAccess->getDatabaseId();
-        if (current != databaseId)
-        {
-            SERVICE_LOG_ERROR("bindDatabase rejected: rebinding to a different db is not supported"
-                              << ", current:" << current
-                              << ", incoming:" << databaseId);
-        }
-        else
-        {
-            SERVICE_LOG_DEBUG("bindDatabase noop, same databaseId:" << databaseId);
-        }
-        return;
-    }
-
-    mContactDBAccess->setDatabaseId(databaseId);
-    SERVICE_LOG_DEBUG("bindDatabase done, databaseId:" << databaseId);
-
-    if (mLoadPending.exchange(false))
-    {
-        SERVICE_LOG_DEBUG("bindDatabase auto-promoting pending loadContactDirectory");
-        loadContactDirectory();
+        directory.loadStage = LoadStage::Cached;
     }
 }
 
-void ContactModel::loadContactDirectory()
+void ContactModel::releaseDirectory(const std::string& userId)
 {
-    auto stage = mLoadStage.load();
-    if (stage == LoadStage::Uninit)
+    const auto* directory = findDirectory(userId);
+    if (directory && (directory->persistenceFailed ||
+        (directory->loadStage != LoadStage::Ready && directory->loadStage != LoadStage::Cached)))
     {
-        // DB not bound yet: park the request. bindDatabase() will auto-promote it
-        // once the DB id has been set, so callers do not need to retry.
-        mLoadPending.store(true);
-        SERVICE_LOG_DEBUG("loadContactDirectory deferred: database not bound yet, pending=true");
-        return;
+        mUserDirectories.erase(userId);
     }
-    if (stage == LoadStage::Loading || stage == LoadStage::Ready)
-    {
-        SERVICE_LOG_DEBUG("loadContactDirectory ignored, stage:" << static_cast<int>(stage));
-        return;
-    }
-    if (!mLoadStage.compare_exchange_strong(stage, LoadStage::Loading))
-    {
-        SERVICE_LOG_DEBUG("loadContactDirectory raced, stage advanced by another thread");
-        return;
-    }
-    SERVICE_LOG_DEBUG("loadContactDirectory started");
+}
 
+ContactModel::LoadAction ContactModel::beginLoad(const std::string& userId)
+{
+    auto& directory = mUserDirectories.at(userId);
+    if (directory.loadStage == LoadStage::Cached)
+    {
+        directory.loadStage = LoadStage::Ready;
+        return LoadAction::Cached;
+    }
+    if (directory.loadStage == LoadStage::DbBound)
+    {
+        directory.loadStage = LoadStage::Loading;
+        return LoadAction::Read;
+    }
+    return LoadAction::None;
+}
+
+void ContactModel::loadDirectoryRows(const std::string& dbId, std::function<void(DirectoryRows)> completed) const
+{
     struct LoadContext
     {
+        DirectoryRows rows;
         std::atomic<int> remaining{3};
     };
-    auto ctx = std::make_shared<LoadContext>();
-
-    auto onChunkDone = [this, ctx](const char* chunkName, std::size_t count)
-    {
-        SERVICE_LOG_DEBUG("loadContactDirectory chunk done, chunk:" << chunkName
-                          << ", count:" << count
-                          << ", remaining:" << (ctx->remaining.load() - 1));
-        if (ctx->remaining.fetch_sub(1) == 1)
+    auto context = std::make_shared<LoadContext>();
+    const auto done = [context, completed = std::move(completed)] {
+        if (context->remaining.fetch_sub(1) == 1)
         {
-            finishLoadSuccess();
+            completed(std::move(context->rows));
         }
     };
-
-    mContactDBAccess->loadPersonContacts(
-        [this, onChunkDone](const model::PersonContactArray& persons)
-        {
-            addPersonContactsInMemory(persons);
-            onChunkDone("persons", persons.size());
-        });
-    mContactDBAccess->loadGroupContacts(
-        [this, onChunkDone](const model::GroupContactArray& groups)
-        {
-            addGroupContactsInMemory(groups);
-            onChunkDone("groups", groups.size());
-        });
-    mContactDBAccess->loadContactRelations(
-        [this, onChunkDone](const model::ContactRelationArray& relations)
-        {
-            addContactRelationsInMemory(relations);
-            onChunkDone("relations", relations.size());
-        });
+    mContactDBAccess->loadPersonContacts(dbId, [context, done](const model::PersonContactArray& persons) {
+        context->rows.persons = persons;
+        done();
+    });
+    mContactDBAccess->loadGroupContacts(dbId, [context, done](const model::GroupContactArray& groups) {
+        context->rows.groups = groups;
+        done();
+    });
+    mContactDBAccess->loadContactRelations(dbId, [context, done](const model::ContactRelationArray& relations) {
+        context->rows.relations = relations;
+        done();
+    });
 }
 
-bool ContactModel::isContactDirectoryReady() const
+void ContactModel::applyDirectoryRows(const std::string& userId, const DirectoryRows& rows)
 {
-    return mLoadStage.load() == LoadStage::Ready;
+    auto& directory = mUserDirectories.at(userId);
+    addPersonContactsInMemory(directory, rows.persons);
+    addGroupContactsInMemory(directory, rows.groups);
+    addContactRelationsInMemory(directory, rows.relations);
+    directory.loadStage = LoadStage::Ready;
 }
 
-void ContactModel::finishLoadSuccess()
+bool ContactModel::isContactDirectoryReady(const std::string& userId) const
 {
-    // CAS so a racing finishLoadFailure cannot also fire.
-    if (auto expected = LoadStage::Loading; !mLoadStage.compare_exchange_strong(expected, LoadStage::Ready))
-    {
-        SERVICE_LOG_DEBUG("finishLoadSuccess skipped, stage already:" << static_cast<int>(expected));
-        return;
-    }
-    SERVICE_LOG_DEBUG("loadContactDirectory finished, success:true");
-    notifySink(&IContactNotificationSink::onDirectoryLoaded);
-}
-
-void ContactModel::finishLoadFailure(ContactDirectoryLoadError error)
-{
-    if (auto expected = LoadStage::Loading; !mLoadStage.compare_exchange_strong(expected, LoadStage::Failed))
-    {
-        SERVICE_LOG_DEBUG("finishLoadFailure skipped, stage already:" << static_cast<int>(expected));
-        return;
-    }
-    SERVICE_LOG_ERROR("loadContactDirectory finished, success:false, error:" << static_cast<int>(error));
-    notifySink(&IContactNotificationSink::onDirectoryLoadFailed, error);
+    const auto* directory = findDirectory(userId);
+    return directory && directory->loadStage == LoadStage::Ready;
 }
 
 } // namespace ucf::service

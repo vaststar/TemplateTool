@@ -55,13 +55,13 @@ void CameraDirectoryViewModel::init()
     service->registerCallback(
         std::static_pointer_cast<ucf::service::ICameraDirectoryServiceCallback>(shared_from_this()));
 
+    const auto generation = getDirectoryGeneration();
     if (service->isCameraDirectoryReady())
     {
         // Late subscriber: the service already finished its load and will not re-fire
         // onCameraDirectoryReady, so build the tree synchronously from the current snapshot.
         CAMERA_DIRECTORY_VIEW_MODEL_LOG_DEBUG("CameraDirectoryViewModel init: service already ready, rebuilding tree synchronously");
-        rebuildTreeFromService();
-        fireNotification(&ICameraDirectoryViewModelCallback::onCameraDirectoryReady);
+        rebuildTreeFromService(generation);
     }
     else
     {
@@ -84,12 +84,16 @@ std::shared_ptr<ucf::service::ICameraDirectoryService> CameraDirectoryViewModel:
     return nullptr;
 }
 
-void CameraDirectoryViewModel::rebuildTreeFromService()
+void CameraDirectoryViewModel::rebuildTreeFromService(std::uint64_t generation)
 {
     auto service = lockService();
     if (!service)
     {
         CAMERA_DIRECTORY_VIEW_MODEL_LOG_ERROR("rebuildTreeFromService skipped: service not available");
+        return;
+    }
+    if (generation != 0 && !service->isCameraDirectoryReady())
+    {
         return;
     }
     auto groups    = service->getCameraGroups();
@@ -101,33 +105,47 @@ void CameraDirectoryViewModel::rebuildTreeFromService()
 
     auto tree = std::make_shared<model::CameraDirectoryTree>(groups, cameras, relations);
     {
-        std::scoped_lock lk(mTreeMutex);
+        std::scoped_lock lock(mDirectoryMutex);
+        if (generation != mDirectoryGeneration)
+        {
+            return;
+        }
         mTree = std::move(tree);
+    }
+    if (generation == getDirectoryGeneration())
+    {
+        fireNotification(&ICameraDirectoryViewModelCallback::onCameraDirectoryReady);
     }
 }
 
-bool CameraDirectoryViewModel::ensureTreeBuilt()
+template <typename Update>
+bool CameraDirectoryViewModel::updateTree(std::uint64_t generation, Update update)
 {
+    std::unique_lock lock(mDirectoryMutex);
+    if (generation != mDirectoryGeneration)
     {
-        std::scoped_lock lk(mTreeMutex);
-        if (mTree)
-        {
-            return false;
-        }
+        return false;
     }
-    // Out-of-order safety net: an incremental event arrived before our tree was built
-    // (typically before onCameraDirectoryReady). Pull a full snapshot now so the VM state
-    // is self-consistent; callers will surface this to subscribers as a Ready notification
-    // rather than as the original delta, because the snapshot already contains the delta
-    // plus everything else that was loaded before the subscriber attached.
-    CAMERA_DIRECTORY_VIEW_MODEL_LOG_DEBUG("ensureTreeBuilt: tree is null on incremental event, rebuilding full snapshot");
-    rebuildTreeFromService();
-    return true;
+    if (mTree)
+    {
+        update(*mTree);
+        lock.unlock();
+        return generation == getDirectoryGeneration();
+    }
+    lock.unlock();
+
+    if (generation == 0)
+    {
+        // An initial legacy delta may arrive before the first Ready. Once a directory
+        // has been invalidated, only its successor's Ready may rebuild the tree.
+        rebuildTreeFromService(generation);
+    }
+    return false;
 }
 
 std::shared_ptr<model::CameraDirectoryTree> CameraDirectoryViewModel::snapshotTree() const
 {
-    std::scoped_lock lk(mTreeMutex);
+    std::scoped_lock lk(mDirectoryMutex);
     return mTree;
 }
 
@@ -145,7 +163,7 @@ model::CameraDirectoryTreeNodePtr CameraDirectoryViewModel::findNode(
 
 model::CameraDirectoryTreePtr CameraDirectoryViewModel::getCameraTree() const
 {
-    std::scoped_lock lk(mTreeMutex);
+    std::scoped_lock lk(mDirectoryMutex);
     return std::static_pointer_cast<model::ICameraDirectoryTree>(mTree);
 }
 
@@ -166,13 +184,19 @@ std::optional<model::CameraSource> CameraDirectoryViewModel::getCameraSource(con
 
 bool CameraDirectoryViewModel::isCameraDirectoryReady() const
 {
-    std::scoped_lock lk(mTreeMutex);
+    std::scoped_lock lk(mDirectoryMutex);
     return static_cast<bool>(mTree);
+}
+
+std::uint64_t CameraDirectoryViewModel::getDirectoryGeneration() const
+{
+    std::scoped_lock lock(mDirectoryMutex);
+    return mDirectoryGeneration;
 }
 
 std::string CameraDirectoryViewModel::getCurrentCameraId() const
 {
-    std::scoped_lock lk(mSelectionMutex);
+    std::scoped_lock lk(mDirectoryMutex);
     return mCurrentCameraId;
 }
 
@@ -180,6 +204,7 @@ std::string CameraDirectoryViewModel::getCurrentCameraId() const
 
 void CameraDirectoryViewModel::selectCamera(const std::string& nodeId)
 {
+    const auto generation = getDirectoryGeneration();
     // Empty id is a valid "clear" command; non-empty must resolve to an actual camera.
     if (!nodeId.empty())
     {
@@ -192,8 +217,9 @@ void CameraDirectoryViewModel::selectCamera(const std::string& nodeId)
     }
 
     {
-        std::scoped_lock lk(mSelectionMutex);
-        if (mCurrentCameraId == nodeId)
+        std::scoped_lock lk(mDirectoryMutex);
+        if (generation != mDirectoryGeneration ||
+            (!nodeId.empty() && generation != 0 && !mTree) || mCurrentCameraId == nodeId)
         {
             return;
         }
@@ -201,7 +227,10 @@ void CameraDirectoryViewModel::selectCamera(const std::string& nodeId)
     }
     // Single funnel for selection metrics / analytics hooks.
     CAMERA_DIRECTORY_VIEW_MODEL_LOG_INFO("selectCamera: nodeId:" << (nodeId.empty() ? "<cleared>" : nodeId));
-    fireNotification(&ICameraDirectoryViewModelCallback::onCurrentCameraChanged, nodeId);
+    if (generation == getDirectoryGeneration())
+    {
+        fireNotification(&ICameraDirectoryViewModelCallback::onCurrentCameraChanged, nodeId);
+    }
 }
 
 // ===== Create / remove permissions =====
@@ -358,7 +387,7 @@ void CameraDirectoryViewModel::updateRelation(const std::string& parentId, const
     // that the tree already remembers for this child.
     std::string relationId;
     {
-        std::scoped_lock lk(mTreeMutex);
+        std::scoped_lock lk(mDirectoryMutex);
         if (mTree)
         {
             relationId = mTree->getRelationIdByChildId(childId);
@@ -392,7 +421,7 @@ void CameraDirectoryViewModel::removeRelations(const std::vector<std::string>& c
     std::vector<std::string> relationIds;
     relationIds.reserve(childIds.size());
     {
-        std::scoped_lock lk(mTreeMutex);
+        std::scoped_lock lk(mDirectoryMutex);
         if (mTree)
         {
             for (const auto& childId : childIds)
@@ -470,7 +499,7 @@ void CameraDirectoryViewModel::moveCameraNode(const std::string& childId, const 
     // Decide which write primitive to use based on current state.
     std::string currentRelationId;
     {
-        std::scoped_lock lk(mTreeMutex);
+        std::scoped_lock lk(mDirectoryMutex);
         if (mTree)
         {
             currentRelationId = mTree->getRelationIdByChildId(childId);
@@ -502,9 +531,27 @@ void CameraDirectoryViewModel::moveCameraNode(const std::string& childId, const 
 
 void CameraDirectoryViewModel::onCameraDirectoryReady()
 {
+    const auto generation = getDirectoryGeneration();
     CAMERA_DIRECTORY_VIEW_MODEL_LOG_DEBUG("onCameraDirectoryReady received from service");
-    rebuildTreeFromService();
-    fireNotification(&ICameraDirectoryViewModelCallback::onCameraDirectoryReady);
+    rebuildTreeFromService(generation);
+}
+
+void CameraDirectoryViewModel::onCameraDirectoryInvalidated()
+{
+    bool clearedSelection;
+    std::uint64_t generation;
+    {
+        std::scoped_lock lock(mDirectoryMutex);
+        generation = ++mDirectoryGeneration;
+        mTree.reset();
+        clearedSelection = !mCurrentCameraId.empty();
+        mCurrentCameraId.clear();
+    }
+    fireNotification(&ICameraDirectoryViewModelCallback::onCameraDirectoryInvalidated);
+    if (clearedSelection && generation == getDirectoryGeneration() && getCurrentCameraId().empty())
+    {
+        fireNotification(&ICameraDirectoryViewModelCallback::onCurrentCameraChanged, std::string{});
+    }
 }
 
 void CameraDirectoryViewModel::onCameraDirectoryLoadFailed(ucf::service::CameraDirectoryLoadError error)
@@ -515,191 +562,125 @@ void CameraDirectoryViewModel::onCameraDirectoryLoadFailed(ucf::service::CameraD
 
 void CameraDirectoryViewModel::onCameraGroupsAdded(const ucf::service::model::CameraGroupArray& groups)
 {
-    auto vmGroups = utils::toVMNodeDatas(groups);
-    if (ensureTreeBuilt())
+    const auto generation = getDirectoryGeneration();
+    const auto vmGroups = utils::toVMNodeDatas(groups);
+    const bool applied = updateTree(generation, [&](auto& tree) { tree.addNodes(vmGroups); });
+    if (applied)
     {
-        // Snapshot rebuilt; the delta is already included. Surface as Ready so subscribers
-        // re-sync from getCameraTree() instead of double-applying the delta.
-        CAMERA_DIRECTORY_VIEW_MODEL_LOG_WARN("onCameraGroupsAdded arrived before tree was built (count:" << vmGroups.size()
-                            << "); fired onCameraDirectoryReady instead of delta");
-        fireNotification(&ICameraDirectoryViewModelCallback::onCameraDirectoryReady);
-        return;
+        fireNotification(&ICameraDirectoryViewModelCallback::onCameraGroupsAdded, vmGroups);
     }
-    {
-        std::scoped_lock lk(mTreeMutex);
-        if (mTree) mTree->addNodes(vmGroups);
-    }
-    fireNotification(&ICameraDirectoryViewModelCallback::onCameraGroupsAdded, vmGroups);
 }
 
 void CameraDirectoryViewModel::onCameraGroupsUpdated(const ucf::service::model::CameraGroupArray& groups)
 {
-    auto vmGroups = utils::toVMNodeDatas(groups);
-    if (ensureTreeBuilt())
+    const auto generation = getDirectoryGeneration();
+    const auto vmGroups = utils::toVMNodeDatas(groups);
+    const bool applied = updateTree(generation, [&](auto& tree) { tree.updateNodes(vmGroups); });
+    if (applied)
     {
-        CAMERA_DIRECTORY_VIEW_MODEL_LOG_WARN("onCameraGroupsUpdated arrived before tree was built (count:" << vmGroups.size()
-                            << "); fired onCameraDirectoryReady instead of delta");
-        fireNotification(&ICameraDirectoryViewModelCallback::onCameraDirectoryReady);
-        return;
+        fireNotification(&ICameraDirectoryViewModelCallback::onCameraGroupsUpdated, vmGroups);
     }
-    {
-        std::scoped_lock lk(mTreeMutex);
-        if (mTree) mTree->updateNodes(vmGroups);
-    }
-    fireNotification(&ICameraDirectoryViewModelCallback::onCameraGroupsUpdated, vmGroups);
 }
 
 void CameraDirectoryViewModel::onCameraGroupsRemoved(const std::vector<std::string>& nodeIds)
 {
-    if (ensureTreeBuilt())
+    const auto generation = getDirectoryGeneration();
+    const bool applied = updateTree(generation, [&](auto& tree) { tree.removeNodes(nodeIds); });
+    if (applied)
     {
-        CAMERA_DIRECTORY_VIEW_MODEL_LOG_WARN("onCameraGroupsRemoved arrived before tree was built (count:" << nodeIds.size()
-                            << "); fired onCameraDirectoryReady instead of delta");
-        fireNotification(&ICameraDirectoryViewModelCallback::onCameraDirectoryReady);
-        return;
+        fireNotification(&ICameraDirectoryViewModelCallback::onCameraGroupsRemoved, nodeIds);
     }
-    {
-        std::scoped_lock lk(mTreeMutex);
-        if (mTree) mTree->removeNodes(nodeIds);
-    }
-    fireNotification(&ICameraDirectoryViewModelCallback::onCameraGroupsRemoved, nodeIds);
 }
 
 void CameraDirectoryViewModel::onCamerasAdded(const ucf::service::model::CameraEntryArray& cameras)
 {
-    auto vmCameras = utils::toVMNodeDatas(cameras);
-    if (ensureTreeBuilt())
+    const auto generation = getDirectoryGeneration();
+    const auto vmCameras = utils::toVMNodeDatas(cameras);
+    const bool applied = updateTree(generation, [&](auto& tree) { tree.addNodes(vmCameras); });
+    if (applied)
     {
-        CAMERA_DIRECTORY_VIEW_MODEL_LOG_WARN("onCamerasAdded arrived before tree was built (count:" << vmCameras.size()
-                            << "); fired onCameraDirectoryReady instead of delta");
-        fireNotification(&ICameraDirectoryViewModelCallback::onCameraDirectoryReady);
-        return;
+        fireNotification(&ICameraDirectoryViewModelCallback::onCamerasAdded, vmCameras);
     }
-    {
-        std::scoped_lock lk(mTreeMutex);
-        if (mTree) mTree->addNodes(vmCameras);
-    }
-    fireNotification(&ICameraDirectoryViewModelCallback::onCamerasAdded, vmCameras);
 }
 
 void CameraDirectoryViewModel::onCamerasUpdated(const ucf::service::model::CameraEntryArray& cameras)
 {
-    auto vmCameras = utils::toVMNodeDatas(cameras);
-    if (ensureTreeBuilt())
+    const auto generation = getDirectoryGeneration();
+    const auto vmCameras = utils::toVMNodeDatas(cameras);
+    const bool applied = updateTree(generation, [&](auto& tree) { tree.updateNodes(vmCameras); });
+    if (applied)
     {
-        CAMERA_DIRECTORY_VIEW_MODEL_LOG_WARN("onCamerasUpdated arrived before tree was built (count:" << vmCameras.size()
-                            << "); fired onCameraDirectoryReady instead of delta");
-        fireNotification(&ICameraDirectoryViewModelCallback::onCameraDirectoryReady);
-        return;
+        fireNotification(&ICameraDirectoryViewModelCallback::onCamerasUpdated, vmCameras);
     }
-    {
-        std::scoped_lock lk(mTreeMutex);
-        if (mTree) mTree->updateNodes(vmCameras);
-    }
-    fireNotification(&ICameraDirectoryViewModelCallback::onCamerasUpdated, vmCameras);
 }
 
 void CameraDirectoryViewModel::onCamerasRemoved(const std::vector<std::string>& nodeIds)
 {
-    if (ensureTreeBuilt())
-    {
-        CAMERA_DIRECTORY_VIEW_MODEL_LOG_WARN("onCamerasRemoved arrived before tree was built (count:" << nodeIds.size()
-                            << "); fired onCameraDirectoryReady instead of delta");
-        fireNotification(&ICameraDirectoryViewModelCallback::onCameraDirectoryReady);
-        return;
-    }
-    {
-        std::scoped_lock lk(mTreeMutex);
-        if (mTree) mTree->removeNodes(nodeIds);
-    }
-    // If the currently selected camera was just removed, clear the selection so UI
-    // mirrors do not keep stale ids highlighted.
+    const auto generation = getDirectoryGeneration();
     bool clearedSelection = false;
-    {
-        std::scoped_lock lk(mSelectionMutex);
-        if (!mCurrentCameraId.empty()
-            && std::find(nodeIds.begin(), nodeIds.end(), mCurrentCameraId) != nodeIds.end())
+    const bool applied = updateTree(generation, [&](auto& tree) {
+        tree.removeNodes(nodeIds);
+        if (!mCurrentCameraId.empty() &&
+            std::find(nodeIds.begin(), nodeIds.end(), mCurrentCameraId) != nodeIds.end())
         {
             mCurrentCameraId.clear();
             clearedSelection = true;
         }
+    });
+    if (!applied)
+    {
+        return;
     }
     fireNotification(&ICameraDirectoryViewModelCallback::onCamerasRemoved, nodeIds);
-    if (clearedSelection)
+    if (clearedSelection && generation == getDirectoryGeneration())
     {
-        CAMERA_DIRECTORY_VIEW_MODEL_LOG_INFO("selectCamera auto-cleared: selected camera was removed");
         fireNotification(&ICameraDirectoryViewModelCallback::onCurrentCameraChanged, std::string{});
     }
 }
 
 void CameraDirectoryViewModel::onCameraRelationsAdded(const ucf::service::model::CameraDirectoryRelationArray& relations)
 {
-    auto vmRelations = utils::toVMRelations(relations);
-    if (ensureTreeBuilt())
+    const auto generation = getDirectoryGeneration();
+    const auto vmRelations = utils::toVMRelations(relations);
+    const bool applied = updateTree(generation, [&](auto& tree) { tree.setRelations(vmRelations); });
+    if (applied)
     {
-        CAMERA_DIRECTORY_VIEW_MODEL_LOG_WARN("onCameraRelationsAdded arrived before tree was built (count:" << vmRelations.size()
-                            << "); fired onCameraDirectoryReady instead of delta");
-        fireNotification(&ICameraDirectoryViewModelCallback::onCameraDirectoryReady);
-        return;
+        fireNotification(&ICameraDirectoryViewModelCallback::onCameraRelationsAdded, vmRelations);
     }
-    {
-        std::scoped_lock lk(mTreeMutex);
-        if (mTree) mTree->setRelations(vmRelations);
-    }
-    fireNotification(&ICameraDirectoryViewModelCallback::onCameraRelationsAdded, vmRelations);
 }
 
 void CameraDirectoryViewModel::onCameraRelationsUpdated(const ucf::service::model::CameraDirectoryRelationArray& relations)
 {
-    auto vmRelations = utils::toVMRelations(relations);
-    if (ensureTreeBuilt())
+    const auto generation = getDirectoryGeneration();
+    const auto vmRelations = utils::toVMRelations(relations);
+    const bool applied = updateTree(generation, [&](auto& tree) { tree.setRelations(vmRelations); });
+    if (applied)
     {
-        CAMERA_DIRECTORY_VIEW_MODEL_LOG_WARN("onCameraRelationsUpdated arrived before tree was built (count:" << vmRelations.size()
-                            << "); fired onCameraDirectoryReady instead of delta");
-        fireNotification(&ICameraDirectoryViewModelCallback::onCameraDirectoryReady);
-        return;
+        fireNotification(&ICameraDirectoryViewModelCallback::onCameraRelationsUpdated, vmRelations);
     }
-    {
-        std::scoped_lock lk(mTreeMutex);
-        if (mTree) mTree->setRelations(vmRelations);
-    }
-    fireNotification(&ICameraDirectoryViewModelCallback::onCameraRelationsUpdated, vmRelations);
 }
 
 void CameraDirectoryViewModel::onCameraRelationsRemoved(const std::vector<std::string>& relationIds)
 {
-    if (ensureTreeBuilt())
-    {
-        CAMERA_DIRECTORY_VIEW_MODEL_LOG_WARN("onCameraRelationsRemoved arrived before tree was built (count:" << relationIds.size()
-                            << "); fired onCameraDirectoryReady instead of delta");
-        fireNotification(&ICameraDirectoryViewModelCallback::onCameraDirectoryReady);
-        return;
-    }
-    // Service emits a flat list of relationIds. Translate each back to the childId that
-    // belongs to this VM (unknown ids are silently dropped) so subscribers continue to
-    // work in their familiar childId vocabulary.
+    const auto generation = getDirectoryGeneration();
+    // Translate service relation IDs back to child IDs for VM subscribers.
     std::vector<std::string> childIds;
-    {
-        std::scoped_lock lk(mTreeMutex);
-        if (mTree)
+    const bool applied = updateTree(generation, [&](auto& tree) {
+        childIds.reserve(relationIds.size());
+        for (const auto& relationId : relationIds)
         {
-            childIds.reserve(relationIds.size());
-            for (const auto& rid : relationIds)
+            auto childId = tree.takeChildIdByRelationId(relationId);
+            if (!childId.empty())
             {
-                auto childId = mTree->takeChildIdByRelationId(rid);
-                if (!childId.empty())
-                {
-                    childIds.push_back(std::move(childId));
-                }
+                childIds.push_back(std::move(childId));
             }
-            mTree->clearRelations(childIds);
         }
-    }
-    if (childIds.empty())
+        tree.clearRelations(childIds);
+    });
+    if (applied && !childIds.empty())
     {
-        return;
+        fireNotification(&ICameraDirectoryViewModelCallback::onCameraRelationsRemoved, childIds);
     }
-    fireNotification(&ICameraDirectoryViewModelCallback::onCameraRelationsRemoved, childIds);
 }
 
 } // namespace commonHead::viewModels

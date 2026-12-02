@@ -43,6 +43,7 @@ public:
 
     [[nodiscard]] virtual model::SqliteDBConfig getSharedDBConfig() const = 0;
 
+    // Returns the application data directory encoded as UTF-8.
     [[nodiscard]] virtual std::string getAppDataStoragePath() const = 0;
     [[nodiscard]] virtual std::string getAppLogStoragePath() const = 0;
     [[nodiscard]] virtual std::string getAppCrashStoragePath() const = 0;
@@ -61,6 +62,9 @@ public:
     [[nodiscard]] virtual std::string getInstallDirectory() const = 0;
 
     virtual void initializeAppClient() = 0;
+
+    // Call after registering shared database callbacks. Returns whether the DB is ready.
+    [[nodiscard]] virtual bool initializeSharedDatabase() = 0;
 
     // True once language/theme have been populated from the DB. Late subscribers
     // should check this on registration; if true, read settings directly because

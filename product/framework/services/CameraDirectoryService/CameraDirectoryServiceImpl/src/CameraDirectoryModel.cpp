@@ -1,9 +1,11 @@
 #include "CameraDirectoryModel.h"
 
+#include <atomic>
+#include <utility>
+
 #include <ucf/utilities/UUIDUtils/UUIDUtils.h>
 
 #include "CameraDirectoryDBAccess.h"
-#include "CameraDirectoryServiceLogger.h"
 
 namespace ucf::service {
 
@@ -16,58 +18,83 @@ CameraDirectoryModel::~CameraDirectoryModel() = default;
 
 // ===== Read =====
 
-model::CameraGroupArray CameraDirectoryModel::getCameraGroups() const
+model::CameraGroupArray CameraDirectoryModel::getCameraGroups(const std::string& userId) const
 {
     model::CameraGroupArray result;
     std::scoped_lock lock(mMutex);
-    result.reserve(mGroups.size());
-    for (const auto& [_, group] : mGroups)
+    const auto directory = mDirectories.find(userId);
+    if (directory == mDirectories.end())
+    {
+        return {};
+    }
+    result.reserve(directory->second.groups.size());
+    for (const auto& [_, group] : directory->second.groups)
     {
         result.push_back(group);
     }
     return result;
 }
 
-model::CameraEntryArray CameraDirectoryModel::getCameras() const
+model::CameraEntryArray CameraDirectoryModel::getCameras(const std::string& userId) const
 {
     model::CameraEntryArray result;
     std::scoped_lock lock(mMutex);
-    result.reserve(mCameras.size());
-    for (const auto& [_, entry] : mCameras)
+    const auto directory = mDirectories.find(userId);
+    if (directory == mDirectories.end())
+    {
+        return {};
+    }
+    result.reserve(directory->second.cameras.size());
+    for (const auto& [_, entry] : directory->second.cameras)
     {
         result.push_back(entry);
     }
     return result;
 }
 
-model::CameraDirectoryRelationArray CameraDirectoryModel::getCameraRelations() const
+model::CameraDirectoryRelationArray CameraDirectoryModel::getCameraRelations(const std::string& userId) const
 {
     model::CameraDirectoryRelationArray result;
     std::scoped_lock lock(mMutex);
-    result.reserve(mRelations.size());
-    for (const auto& [_, relation] : mRelations)
+    const auto directory = mDirectories.find(userId);
+    if (directory == mDirectories.end())
+    {
+        return {};
+    }
+    result.reserve(directory->second.relations.size());
+    for (const auto& [_, relation] : directory->second.relations)
     {
         result.push_back(relation);
     }
     return result;
 }
 
-model::ICameraGroupPtr CameraDirectoryModel::getCameraGroup(const std::string& nodeId) const
+model::ICameraGroupPtr CameraDirectoryModel::getCameraGroup(const std::string& userId, const std::string& nodeId) const
 {
     std::scoped_lock lock(mMutex);
-    auto it = mGroups.find(nodeId);
-    if (it == mGroups.end())
+    const auto directory = mDirectories.find(userId);
+    if (directory == mDirectories.end())
+    {
+        return {};
+    }
+    auto it = directory->second.groups.find(nodeId);
+    if (it == directory->second.groups.end())
     {
         return nullptr;
     }
     return it->second;
 }
 
-model::ICameraEntryPtr CameraDirectoryModel::getCamera(const std::string& nodeId) const
+model::ICameraEntryPtr CameraDirectoryModel::getCamera(const std::string& userId, const std::string& nodeId) const
 {
     std::scoped_lock lock(mMutex);
-    auto it = mCameras.find(nodeId);
-    if (it == mCameras.end())
+    const auto directory = mDirectories.find(userId);
+    if (directory == mDirectories.end())
+    {
+        return {};
+    }
+    auto it = directory->second.cameras.find(nodeId);
+    if (it == directory->second.cameras.end())
     {
         return nullptr;
     }
@@ -76,11 +103,10 @@ model::ICameraEntryPtr CameraDirectoryModel::getCamera(const std::string& nodeId
 
 // ===== Memory primitives =====
 
-model::CameraGroupArray CameraDirectoryModel::addCameraGroupsInMemory(const model::CameraGroupArray& groups)
+model::CameraGroupArray CameraDirectoryModel::addCameraGroupsInMemory(DirectoryState& directory, const model::CameraGroupArray& groups)
 {
     model::CameraGroupArray accepted;
     accepted.reserve(groups.size());
-    std::scoped_lock lock(mMutex);
     for (const auto& group : groups)
     {
         if (!group)
@@ -88,31 +114,30 @@ model::CameraGroupArray CameraDirectoryModel::addCameraGroupsInMemory(const mode
             continue;
         }
         const std::string nodeId = group->getNodeId();
-        if (nodeId.empty() || mGroups.find(nodeId) != mGroups.end())
+        if (nodeId.empty() || directory.groups.find(nodeId) != directory.groups.end())
         {
             continue;
         }
         auto impl = std::make_shared<model::CameraGroupImpl>(
             nodeId, group->getDisplayName(), group->getNodeStatus());
-        mGroups.emplace(nodeId, impl);
+        directory.groups.emplace(nodeId, impl);
         accepted.push_back(impl);
     }
     return accepted;
 }
 
-model::CameraGroupArray CameraDirectoryModel::updateCameraGroupsInMemory(const model::CameraGroupArray& groups)
+model::CameraGroupArray CameraDirectoryModel::updateCameraGroupsInMemory(DirectoryState& directory, const model::CameraGroupArray& groups)
 {
     model::CameraGroupArray accepted;
     accepted.reserve(groups.size());
-    std::scoped_lock lock(mMutex);
     for (const auto& group : groups)
     {
         if (!group)
         {
             continue;
         }
-        auto it = mGroups.find(group->getNodeId());
-        if (it == mGroups.end())
+        auto it = directory.groups.find(group->getNodeId());
+        if (it == directory.groups.end())
         {
             continue;
         }
@@ -123,14 +148,13 @@ model::CameraGroupArray CameraDirectoryModel::updateCameraGroupsInMemory(const m
     return accepted;
 }
 
-std::vector<std::string> CameraDirectoryModel::removeCameraGroupsInMemory(const std::vector<std::string>& nodeIds)
+std::vector<std::string> CameraDirectoryModel::removeCameraGroupsInMemory(DirectoryState& directory, const std::vector<std::string>& nodeIds)
 {
     std::vector<std::string> accepted;
     accepted.reserve(nodeIds.size());
-    std::scoped_lock lock(mMutex);
     for (const auto& nodeId : nodeIds)
     {
-        if (mGroups.erase(nodeId) > 0)
+        if (directory.groups.erase(nodeId) > 0)
         {
             accepted.push_back(nodeId);
         }
@@ -138,11 +162,10 @@ std::vector<std::string> CameraDirectoryModel::removeCameraGroupsInMemory(const 
     return accepted;
 }
 
-model::CameraEntryArray CameraDirectoryModel::addCamerasInMemory(const model::CameraEntryArray& cameras)
+model::CameraEntryArray CameraDirectoryModel::addCamerasInMemory(DirectoryState& directory, const model::CameraEntryArray& cameras)
 {
     model::CameraEntryArray accepted;
     accepted.reserve(cameras.size());
-    std::scoped_lock lock(mMutex);
     for (const auto& entry : cameras)
     {
         if (!entry)
@@ -150,31 +173,30 @@ model::CameraEntryArray CameraDirectoryModel::addCamerasInMemory(const model::Ca
             continue;
         }
         const std::string nodeId = entry->getNodeId();
-        if (nodeId.empty() || mCameras.find(nodeId) != mCameras.end())
+        if (nodeId.empty() || directory.cameras.find(nodeId) != directory.cameras.end())
         {
             continue;
         }
         auto impl = std::make_shared<model::CameraEntryImpl>(
             nodeId, entry->getDisplayName(), entry->getNodeStatus(), entry->getSource());
-        mCameras.emplace(nodeId, impl);
+        directory.cameras.emplace(nodeId, impl);
         accepted.push_back(impl);
     }
     return accepted;
 }
 
-model::CameraEntryArray CameraDirectoryModel::updateCamerasInMemory(const model::CameraEntryArray& cameras)
+model::CameraEntryArray CameraDirectoryModel::updateCamerasInMemory(DirectoryState& directory, const model::CameraEntryArray& cameras)
 {
     model::CameraEntryArray accepted;
     accepted.reserve(cameras.size());
-    std::scoped_lock lock(mMutex);
     for (const auto& entry : cameras)
     {
         if (!entry)
         {
             continue;
         }
-        auto it = mCameras.find(entry->getNodeId());
-        if (it == mCameras.end())
+        auto it = directory.cameras.find(entry->getNodeId());
+        if (it == directory.cameras.end())
         {
             continue;
         }
@@ -186,14 +208,13 @@ model::CameraEntryArray CameraDirectoryModel::updateCamerasInMemory(const model:
     return accepted;
 }
 
-std::vector<std::string> CameraDirectoryModel::removeCamerasInMemory(const std::vector<std::string>& nodeIds)
+std::vector<std::string> CameraDirectoryModel::removeCamerasInMemory(DirectoryState& directory, const std::vector<std::string>& nodeIds)
 {
     std::vector<std::string> accepted;
     accepted.reserve(nodeIds.size());
-    std::scoped_lock lock(mMutex);
     for (const auto& nodeId : nodeIds)
     {
-        if (mCameras.erase(nodeId) > 0)
+        if (directory.cameras.erase(nodeId) > 0)
         {
             accepted.push_back(nodeId);
         }
@@ -201,11 +222,10 @@ std::vector<std::string> CameraDirectoryModel::removeCamerasInMemory(const std::
     return accepted;
 }
 
-model::CameraDirectoryRelationArray CameraDirectoryModel::addCameraRelationsInMemory(const model::CameraDirectoryRelationArray& relations)
+model::CameraDirectoryRelationArray CameraDirectoryModel::addCameraRelationsInMemory(DirectoryState& directory, const model::CameraDirectoryRelationArray& relations)
 {
     model::CameraDirectoryRelationArray accepted;
     accepted.reserve(relations.size());
-    std::scoped_lock lock(mMutex);
     for (const auto& relation : relations)
     {
         if (!relation)
@@ -225,24 +245,23 @@ model::CameraDirectoryRelationArray CameraDirectoryModel::addCameraRelationsInMe
         {
             relationId = ucf::utilities::UUIDUtils::generateUUID();
         }
-        if (mRelations.find(relationId) != mRelations.end())
+        if (directory.relations.find(relationId) != directory.relations.end())
         {
             continue;
         }
         auto impl = std::make_shared<model::CameraDirectoryRelationImpl>(
             relationId, parentId, childId, relation->getRelationType());
-        mRelations.emplace(relationId, impl);
+        directory.relations.emplace(relationId, impl);
         accepted.push_back(impl);
     }
     return accepted;
 }
 
-model::CameraDirectoryRelationArray CameraDirectoryModel::updateCameraRelationsInMemory(const model::CameraDirectoryRelationArray& relations)
+model::CameraDirectoryRelationArray CameraDirectoryModel::updateCameraRelationsInMemory(DirectoryState& directory, const model::CameraDirectoryRelationArray& relations)
 {
     // Identify each row by its relationId; mutable fields are parentId and relationType.
     model::CameraDirectoryRelationArray accepted;
     accepted.reserve(relations.size());
-    std::scoped_lock lock(mMutex);
     for (const auto& relation : relations)
     {
         if (!relation)
@@ -254,8 +273,8 @@ model::CameraDirectoryRelationArray CameraDirectoryModel::updateCameraRelationsI
         {
             continue;
         }
-        auto it = mRelations.find(relationId);
-        if (it == mRelations.end())
+        auto it = directory.relations.find(relationId);
+        if (it == directory.relations.end())
         {
             continue;
         }
@@ -266,14 +285,13 @@ model::CameraDirectoryRelationArray CameraDirectoryModel::updateCameraRelationsI
     return accepted;
 }
 
-std::vector<std::string> CameraDirectoryModel::removeCameraRelationsInMemory(const std::vector<std::string>& relationIds)
+std::vector<std::string> CameraDirectoryModel::removeCameraRelationsInMemory(DirectoryState& directory, const std::vector<std::string>& relationIds)
 {
     std::vector<std::string> accepted;
     accepted.reserve(relationIds.size());
-    std::scoped_lock lock(mMutex);
     for (const auto& relationId : relationIds)
     {
-        if (mRelations.erase(relationId) > 0)
+        if (directory.relations.erase(relationId) > 0)
         {
             accepted.push_back(relationId);
         }
@@ -283,252 +301,155 @@ std::vector<std::string> CameraDirectoryModel::removeCameraRelationsInMemory(con
 
 // ===== Public write: memory first, then persist =====
 
-model::CameraGroupArray CameraDirectoryModel::addCameraGroups(const model::CameraGroupArray& groups)
+model::CameraGroupArray CameraDirectoryModel::addCameraGroups(const std::string& userId, const std::string& dbId, const model::CameraGroupArray& groups)
 {
-    auto accepted = addCameraGroupsInMemory(groups);
+    std::scoped_lock lock(mMutex);
+    auto accepted = addCameraGroupsInMemory(mDirectories[userId], groups);
     if (!accepted.empty())
     {
-        mCameraDirectoryDBAccess->insertCameraGroups(accepted);
-        notifySink(&ICameraDirectoryNotificationSink::onGroupsAdded, accepted, CameraDirectoryNotificationSource::Local);
+        mCameraDirectoryDBAccess->insertCameraGroups(dbId, accepted);
     }
     return accepted;
 }
 
-model::CameraGroupArray CameraDirectoryModel::updateCameraGroups(const model::CameraGroupArray& groups)
+model::CameraGroupArray CameraDirectoryModel::updateCameraGroups(const std::string& userId, const std::string& dbId, const model::CameraGroupArray& groups)
 {
-    auto accepted = updateCameraGroupsInMemory(groups);
+    std::scoped_lock lock(mMutex);
+    auto accepted = updateCameraGroupsInMemory(mDirectories[userId], groups);
     for (const auto& g : accepted)
     {
-        mCameraDirectoryDBAccess->updateCameraGroup(g);
-    }
-    if (!accepted.empty())
-    {
-        notifySink(&ICameraDirectoryNotificationSink::onGroupsUpdated, accepted, CameraDirectoryNotificationSource::Local);
+        mCameraDirectoryDBAccess->updateCameraGroup(dbId, g);
     }
     return accepted;
 }
 
-std::vector<std::string> CameraDirectoryModel::removeCameraGroups(const std::vector<std::string>& nodeIds)
+std::vector<std::string> CameraDirectoryModel::removeCameraGroups(const std::string& userId, const std::string& dbId, const std::vector<std::string>& nodeIds)
 {
-    auto accepted = removeCameraGroupsInMemory(nodeIds);
+    std::scoped_lock lock(mMutex);
+    auto accepted = removeCameraGroupsInMemory(mDirectories[userId], nodeIds);
     for (const auto& nodeId : accepted)
     {
-        mCameraDirectoryDBAccess->deleteCameraGroup(nodeId);
-    }
-    if (!accepted.empty())
-    {
-        notifySink(&ICameraDirectoryNotificationSink::onGroupsRemoved, accepted, CameraDirectoryNotificationSource::Local);
+        mCameraDirectoryDBAccess->deleteCameraGroup(dbId, nodeId);
     }
     return accepted;
 }
 
-model::CameraEntryArray CameraDirectoryModel::addCameras(const model::CameraEntryArray& cameras)
+model::CameraEntryArray CameraDirectoryModel::addCameras(const std::string& userId, const std::string& dbId, const model::CameraEntryArray& cameras)
 {
-    auto accepted = addCamerasInMemory(cameras);
+    std::scoped_lock lock(mMutex);
+    auto accepted = addCamerasInMemory(mDirectories[userId], cameras);
     if (!accepted.empty())
     {
-        mCameraDirectoryDBAccess->insertCameras(accepted);
-        notifySink(&ICameraDirectoryNotificationSink::onCamerasAdded, accepted, CameraDirectoryNotificationSource::Local);
+        mCameraDirectoryDBAccess->insertCameras(dbId, accepted);
     }
     return accepted;
 }
 
-model::CameraEntryArray CameraDirectoryModel::updateCameras(const model::CameraEntryArray& cameras)
+model::CameraEntryArray CameraDirectoryModel::updateCameras(const std::string& userId, const std::string& dbId, const model::CameraEntryArray& cameras)
 {
-    auto accepted = updateCamerasInMemory(cameras);
+    std::scoped_lock lock(mMutex);
+    auto accepted = updateCamerasInMemory(mDirectories[userId], cameras);
     for (const auto& e : accepted)
     {
-        mCameraDirectoryDBAccess->updateCamera(e);
-    }
-    if (!accepted.empty())
-    {
-        notifySink(&ICameraDirectoryNotificationSink::onCamerasUpdated, accepted, CameraDirectoryNotificationSource::Local);
+        mCameraDirectoryDBAccess->updateCamera(dbId, e);
     }
     return accepted;
 }
 
-std::vector<std::string> CameraDirectoryModel::removeCameras(const std::vector<std::string>& nodeIds)
+std::vector<std::string> CameraDirectoryModel::removeCameras(const std::string& userId, const std::string& dbId, const std::vector<std::string>& nodeIds)
 {
-    auto accepted = removeCamerasInMemory(nodeIds);
+    std::scoped_lock lock(mMutex);
+    auto accepted = removeCamerasInMemory(mDirectories[userId], nodeIds);
     for (const auto& nodeId : accepted)
     {
-        mCameraDirectoryDBAccess->deleteCamera(nodeId);
-    }
-    if (!accepted.empty())
-    {
-        notifySink(&ICameraDirectoryNotificationSink::onCamerasRemoved, accepted, CameraDirectoryNotificationSource::Local);
+        mCameraDirectoryDBAccess->deleteCamera(dbId, nodeId);
     }
     return accepted;
 }
 
-model::CameraDirectoryRelationArray CameraDirectoryModel::addCameraRelations(const model::CameraDirectoryRelationArray& relations)
+model::CameraDirectoryRelationArray CameraDirectoryModel::addCameraRelations(const std::string& userId, const std::string& dbId, const model::CameraDirectoryRelationArray& relations)
 {
-    auto accepted = addCameraRelationsInMemory(relations);
+    std::scoped_lock lock(mMutex);
+    auto accepted = addCameraRelationsInMemory(mDirectories[userId], relations);
     if (!accepted.empty())
     {
-        mCameraDirectoryDBAccess->insertCameraRelations(accepted);
-        notifySink(&ICameraDirectoryNotificationSink::onRelationsAdded, accepted, CameraDirectoryNotificationSource::Local);
+        mCameraDirectoryDBAccess->insertCameraRelations(dbId, accepted);
     }
     return accepted;
 }
 
-model::CameraDirectoryRelationArray CameraDirectoryModel::updateCameraRelations(const model::CameraDirectoryRelationArray& relations)
+model::CameraDirectoryRelationArray CameraDirectoryModel::updateCameraRelations(const std::string& userId, const std::string& dbId, const model::CameraDirectoryRelationArray& relations)
 {
-    auto accepted = updateCameraRelationsInMemory(relations);
+    std::scoped_lock lock(mMutex);
+    auto accepted = updateCameraRelationsInMemory(mDirectories[userId], relations);
     for (const auto& r : accepted)
     {
-        mCameraDirectoryDBAccess->updateCameraRelation(r);
-    }
-    if (!accepted.empty())
-    {
-        notifySink(&ICameraDirectoryNotificationSink::onRelationsUpdated, accepted, CameraDirectoryNotificationSource::Local);
+        mCameraDirectoryDBAccess->updateCameraRelation(dbId, r);
     }
     return accepted;
 }
 
-std::vector<std::string> CameraDirectoryModel::removeCameraRelations(const std::vector<std::string>& relationIds)
+std::vector<std::string> CameraDirectoryModel::removeCameraRelations(const std::string& userId, const std::string& dbId, const std::vector<std::string>& relationIds)
 {
-    auto accepted = removeCameraRelationsInMemory(relationIds);
+    std::scoped_lock lock(mMutex);
+    auto accepted = removeCameraRelationsInMemory(mDirectories[userId], relationIds);
     for (const auto& relationId : accepted)
     {
-        mCameraDirectoryDBAccess->deleteCameraRelation(relationId);
-    }
-    if (!accepted.empty())
-    {
-        notifySink(&ICameraDirectoryNotificationSink::onRelationsRemoved, accepted, CameraDirectoryNotificationSource::Local);
+        mCameraDirectoryDBAccess->deleteCameraRelation(dbId, relationId);
     }
     return accepted;
 }
 
-// ===== Lifecycle =====
+// ===== Directory load =====
 
-void CameraDirectoryModel::bindDatabase(const std::string& databaseId)
+void CameraDirectoryModel::loadCameraDirectory(const std::string& dbId, LoadCallback callback) const
 {
-    if (databaseId.empty())
+    struct PendingLoad
     {
-        SERVICE_LOG_ERROR("bindDatabase ignored: empty databaseId");
-        return;
-    }
-
-    // Atomic Uninit -> DbBound. On failure (already bound) verify same dbId and
-    // either noop or reject; rebinding to a different DB is unsupported.
-    if (auto expected = LoadStage::Uninit; !mLoadStage.compare_exchange_strong(expected, LoadStage::DbBound))
-    {
-        const auto& current = mCameraDirectoryDBAccess->getDatabaseId();
-        if (current != databaseId)
-        {
-            SERVICE_LOG_ERROR("bindDatabase rejected: rebinding to a different db is not supported"
-                              << ", current:" << current
-                              << ", incoming:" << databaseId);
-        }
-        else
-        {
-            SERVICE_LOG_DEBUG("bindDatabase noop, same databaseId:" << databaseId);
-        }
-        return;
-    }
-
-    mCameraDirectoryDBAccess->setDatabaseId(databaseId);
-    SERVICE_LOG_DEBUG("Bind database, databaseId:" << databaseId);
-
-    // Auto-promote a load that was requested before the DB was bound, so callers
-    // can invoke loadCameraDirectory() in any order relative to bindDatabase().
-    if (mLoadPending.exchange(false))
-    {
-        SERVICE_LOG_DEBUG("bindDatabase auto-promoting pending loadCameraDirectory");
-        loadCameraDirectory();
-    }
-}
-
-void CameraDirectoryModel::loadCameraDirectory()
-{
-    // State guard: only DbBound / Failed -> Loading is allowed.
-    auto stage = mLoadStage.load();
-    if (stage == LoadStage::Uninit)
-    {
-        // DB not bound yet: park the request. bindDatabase() will auto-promote it
-        // once the DB id has been set, so callers do not need to retry.
-        mLoadPending.store(true);
-        SERVICE_LOG_DEBUG("loadCameraDirectory deferred: database not bound yet, pending=true");
-        return;
-    }
-    if (stage == LoadStage::Loading || stage == LoadStage::Ready)
-    {
-        SERVICE_LOG_DEBUG("loadCameraDirectory ignored: already loading or ready");
-        return;
-    }
-    // DbBound or Failed -> Loading
-    if (!mLoadStage.compare_exchange_strong(stage, LoadStage::Loading))
-    {
-        // Race: another thread already advanced the state; let them drive completion.
-        return;
-    }
-
-    // Shared context: each chunk callback decrements the counter; the last one fires the
-    // completion notification.
-    struct LoadContext
-    {
+        LoadedDirectory data;
         std::atomic<int> remaining{3};
     };
-    auto ctx = std::make_shared<LoadContext>();
-
-    auto onChunkDone = [this, ctx]()
-    {
-        if (ctx->remaining.fetch_sub(1) == 1)
+    const auto pending = std::make_shared<PendingLoad>();
+    const auto onChunkDone = [pending, callback = std::move(callback)] {
+        if (pending->remaining.fetch_sub(1) == 1)
         {
-            // Today's DBAccess interface does not distinguish "empty table" from "failure",
-            // so we always finish as success here. Once DBAccess supports onError, switch
-            // this path to finishLoadFailure(CameraDirectoryLoadError::DatabaseReadFailed).
-            finishLoadSuccess();
+            callback(pending->data);
         }
     };
 
-    mCameraDirectoryDBAccess->loadCameraGroups(
-        [this, onChunkDone](const model::CameraGroupArray& groups)
+    mCameraDirectoryDBAccess->loadCameraGroups(dbId,
+        [pending, onChunkDone](const model::CameraGroupArray& groups)
         {
-            addCameraGroupsInMemory(groups);
+            pending->data.groups = groups;
             onChunkDone();
         });
-    mCameraDirectoryDBAccess->loadCameras(
-        [this, onChunkDone](const model::CameraEntryArray& cameras)
+    mCameraDirectoryDBAccess->loadCameras(dbId,
+        [pending, onChunkDone](const model::CameraEntryArray& cameras)
         {
-            addCamerasInMemory(cameras);
+            pending->data.cameras = cameras;
             onChunkDone();
         });
-    mCameraDirectoryDBAccess->loadCameraRelations(
-        [this, onChunkDone](const model::CameraDirectoryRelationArray& relations)
+    mCameraDirectoryDBAccess->loadCameraRelations(dbId,
+        [pending, onChunkDone](const model::CameraDirectoryRelationArray& relations)
         {
-            addCameraRelationsInMemory(relations);
+            pending->data.relations = relations;
             onChunkDone();
         });
 }
 
-bool CameraDirectoryModel::isCameraDirectoryReady() const
+void CameraDirectoryModel::mergeLoadedDirectory(const std::string& userId, const LoadedDirectory& loaded)
 {
-    return mLoadStage.load() == LoadStage::Ready;
+    std::scoped_lock lock(mMutex);
+    auto& directory = mDirectories[userId];
+    addCameraGroupsInMemory(directory, loaded.groups);
+    addCamerasInMemory(directory, loaded.cameras);
+    addCameraRelationsInMemory(directory, loaded.relations);
 }
 
-void CameraDirectoryModel::finishLoadSuccess()
+void CameraDirectoryModel::eraseDirectory(const std::string& userId)
 {
-    // CAS so a racing finishLoadFailure cannot also fire.
-    if (auto expected = LoadStage::Loading; !mLoadStage.compare_exchange_strong(expected, LoadStage::Ready))
-    {
-        SERVICE_LOG_DEBUG("finishLoadSuccess skipped, stage already:" << static_cast<int>(expected));
-        return;
-    }
-    SERVICE_LOG_DEBUG("loadCameraDirectory finished, success:true");
-    notifySink(&ICameraDirectoryNotificationSink::onDirectoryLoaded);
-}
-
-void CameraDirectoryModel::finishLoadFailure(CameraDirectoryLoadError error)
-{
-    if (auto expected = LoadStage::Loading; !mLoadStage.compare_exchange_strong(expected, LoadStage::Failed))
-    {
-        SERVICE_LOG_DEBUG("finishLoadFailure skipped, stage already:" << static_cast<int>(expected));
-        return;
-    }
-    SERVICE_LOG_ERROR("loadCameraDirectory finished, success:false, error:" << static_cast<int>(error));
-    notifySink(&ICameraDirectoryNotificationSink::onDirectoryLoadFailed, error);
+    std::scoped_lock lock(mMutex);
+    mDirectories.erase(userId);
 }
 
 } // namespace ucf::service

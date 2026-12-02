@@ -16,6 +16,7 @@ UTDialog {
 
     // Injected via createWithInitialProperties() by the controller.
     required property var controller
+    required property string directoryToken
     required property string targetId
 
     title: qsTr("Delete")
@@ -61,7 +62,8 @@ UTDialog {
                 implicitWidth: 72
                 implicitHeight: 30
                 onClicked: {
-                    dialog.controller.removeNode(dialog.targetId);
+                    if (dialog.controller && dialog.controller.isCurrentDirectoryToken(dialog.directoryToken))
+                        dialog.controller.removeNode(dialog.targetId);
                     dialog.close();
                 }
             }

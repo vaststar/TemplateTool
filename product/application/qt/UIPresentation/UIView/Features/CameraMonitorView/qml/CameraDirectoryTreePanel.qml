@@ -62,23 +62,32 @@ Item {
         acceptedMimeTypes: ["text/x-camera-node-id"]
         dropValidate: function(_mt, data, idx) {
             const targetId = idx.valid ? (treeView.model.data(idx, Qt.UserRole + 1) || "") : "";
-            return controller.canDropOnNode(data, targetId);
+            const sourceId = controller.cameraNodeForDragData(data);
+            return sourceId !== "" && controller.canDropOnNode(sourceId, targetId);
         }
         onDropAccepted: function(_mt, data, idx) {
             const targetId = idx.valid ? (treeView.model.data(idx, Qt.UserRole + 1) || "") : "";
-            controller.moveCameraNode(data, targetId);
+            const sourceId = controller.cameraNodeForDragData(data);
+            if (sourceId !== "") controller.moveCameraNode(sourceId, targetId);
         }
 
         delegate: UTTreeViewDelegate {
             text: (model.nodeType === 0 ? "📁 " : "🎥 ") + model.displayName
             highlighted: model.id === controller.currentCameraId
-            dragMimeData: ({ "text/x-camera-node-id": model.id })
+            dragMimeData: controller.directoryToken === "" ? null
+                : ({ "text/x-camera-node-id": controller.directoryToken + "\n" + model.id })
             onClicked: controller.selectNode(model.id)
         }
     }
 
     Connections {
         target: root.controller
+        function onDirectoryInvalidated() {
+            contextMenu.close();
+            contextMenu.targetId = "";
+            contextMenu.targetType = -1;
+            contextMenu.directoryToken = "";
+        }
         function onNodeMoved(newParentId) {
             if (newParentId === "") return;
             const tv = treeContainer.treeView;
@@ -109,15 +118,21 @@ Item {
 
         property string targetId: ""
         property int    targetType: -1   // -1 = blank/root, 0 = Group, 1 = Camera
+        property string directoryToken: ""
 
         function openFor(id, type, pos, fromKeyboard) {
+            directoryToken = root.controller.directoryToken;
+            if (!root.controller.isCurrentDirectoryToken(directoryToken)) return;
             targetId = id;
             targetType = type;
             model = root.controller.contextMenuModel(id, type);
             popupAt(pos.x, pos.y, fromKeyboard);
         }
 
-        onItemTriggered: action => root.controller.handleContextAction(action, targetId, targetType)
+        onItemTriggered: action => {
+            if (root.controller.isCurrentDirectoryToken(directoryToken))
+                root.controller.handleContextAction(action, targetId, targetType);
+        }
     }
 
     // Status overlay while loading or after a load failure.

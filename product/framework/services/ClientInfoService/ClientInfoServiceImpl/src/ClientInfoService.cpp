@@ -3,6 +3,7 @@
 #include <locale>
 #include <ucf/CoreFramework/ICoreFramework.h>
 #include <ucf/services/ClientInfoService/ClientInfoServiceCreator.h>
+#include <ucf/utilities/FilePathUtils/FilePathUtils.h>
 #include <ucf/utilities/TimeUtils/TimeUtils.h>
 #include <ucf/utilities/OSUtils/OSUtils.h>
 #include <ucf/utilities/StringUtils/StringUtils.h>
@@ -260,7 +261,7 @@ model::SqliteDBConfig ClientInfoService::getSharedDBConfig() const
 
 std::string ClientInfoService::getAppDataStoragePath() const
 {
-    return mDataPrivate->getClientInfoManager().getDataStoragePath();
+    return ucf::utilities::FilePathUtils::utf8FromPath(mDataPrivate->getClientInfoManager().getNativeDataStoragePath());
 }
 
 std::string ClientInfoService::getAppLogStoragePath() const
@@ -316,6 +317,21 @@ std::string ClientInfoService::getInstallDirectory() const
 void ClientInfoService::initializeAppClient()
 {
     mDataPrivate->getClientInfoManager().initializeAppClient();
+}
+
+bool ClientInfoService::initializeSharedDatabase()
+{
+    const auto result = mDataPrivate->getClientInfoManager().initializeSharedDatabase();
+    if (result == InitializeDBResult::Failed)
+    {
+        return false;
+    }
+    if (!mSharedDatabaseReady.exchange(true))
+    {
+        fireNotification(&IClientInfoServiceCallback::onSharedDatabaseReady,
+                         std::string{ClientInfoManager::kSharedDatabaseId});
+    }
+    return true;
 }
 
 void ClientInfoService::OnDatabaseInitialized(const std::string& dbId)

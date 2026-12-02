@@ -32,33 +32,26 @@ public:
     ContactDBAccess& operator=(ContactDBAccess&&) = delete;
 
 public:
-    void setDatabaseId(const std::string& dbId);
-    const std::string& getDatabaseId() const;
-
     // ===== Load (async) =====
-    void loadPersonContacts(LoadPersonsCallback callback) const;
-    void loadGroupContacts(LoadGroupsCallback callback) const;
-    void loadContactRelations(LoadRelationsCallback callback) const;
+    void loadPersonContacts(const std::string& dbId, LoadPersonsCallback callback) const;
+    void loadGroupContacts(const std::string& dbId, LoadGroupsCallback callback) const;
+    void loadContactRelations(const std::string& dbId, LoadRelationsCallback callback) const;
 
     // ===== Persist (sync) =====
-    ContactWriteError insertPersonContacts(const model::PersonContactArray& persons) const;
-    ContactWriteError updatePersonContact(const model::IPersonContactPtr& person) const;
-    ContactWriteError deletePersonContact(const std::string& contactId) const;
+    ContactWriteError insertPersonContacts(const std::string& dbId, const model::PersonContactArray& persons) const;
+    ContactWriteError updatePersonContact(const std::string& dbId, const model::IPersonContactPtr& person) const;
+    ContactWriteError deletePersonContact(const std::string& dbId, const std::string& contactId) const;
 
-    ContactWriteError insertGroupContacts(const model::GroupContactArray& groups) const;
-    ContactWriteError updateGroupContact(const model::IGroupContactPtr& group) const;
-    ContactWriteError deleteGroupContact(const std::string& contactId) const;
+    ContactWriteError insertGroupContacts(const std::string& dbId, const model::GroupContactArray& groups) const;
+    ContactWriteError updateGroupContact(const std::string& dbId, const model::IGroupContactPtr& group) const;
+    ContactWriteError deleteGroupContact(const std::string& dbId, const std::string& contactId) const;
 
-    ContactWriteError insertContactRelations(const model::ContactRelationArray& relations) const;
-    ContactWriteError updateContactRelation(const model::IContactRelationPtr& relation) const;
-    ContactWriteError deleteContactRelation(const std::string& relationId) const;
-
-private:
-    std::string resolveDatabaseId() const;
+    ContactWriteError insertContactRelations(const std::string& dbId, const model::ContactRelationArray& relations) const;
+    ContactWriteError updateContactRelation(const std::string& dbId, const model::IContactRelationPtr& relation) const;
+    ContactWriteError deleteContactRelation(const std::string& dbId, const std::string& relationId) const;
 
 private:
     const ucf::framework::ICoreFrameworkWPtr mCoreFrameworkWPtr;
-    std::string mDatabaseId;  // Set by Model on DB bind; otherwise falls back to ClientInfoService.
 };
 
 } // namespace ucf::service

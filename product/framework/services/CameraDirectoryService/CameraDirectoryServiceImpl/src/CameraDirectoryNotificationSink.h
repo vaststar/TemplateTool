@@ -16,19 +16,8 @@ enum class CameraDirectoryNotificationSource {
     Reconcile,  // Background reconciliation (reserved).
 };
 
-// Internal "notification sink": Model invokes the sink right after a state change is produced;
-// Service implements the sink and translates each call into an outward
-// ICameraDirectoryServiceCallback notification.
-//
-// Discipline (must be followed to avoid duplicate / missing events):
-//   1. The private *InMemory primitives never call the sink.
-//   2. Only the function that "produces a new fact" calls the sink; today that is restricted
-//      to CameraDirectoryModel's public write methods.
-//   3. Manager is a transparent forwarder by default and does not call the sink.
-//   4. Sink implementers must not re-enter Model write APIs from within a callback.
-//   5. During load (loadCameraDirectory) only *InMemory primitives are used to backfill;
-//      no per-item add events are emitted. The load lifecycle is summarized via a single
-//      onDirectoryLoaded / onDirectoryLoadFailed at the end.
+// Manager reports directory changes through this sink. Service translates them into
+// outward ICameraDirectoryServiceCallback notifications.
 class ICameraDirectoryNotificationSink
 {
 public:
@@ -45,6 +34,8 @@ public:
     virtual void onRelationsAdded  (const model::CameraDirectoryRelationArray& relations, CameraDirectoryNotificationSource src) = 0;
     virtual void onRelationsUpdated(const model::CameraDirectoryRelationArray& relations, CameraDirectoryNotificationSource src) = 0;
     virtual void onRelationsRemoved(const std::vector<std::string>& relationIds,             CameraDirectoryNotificationSource src) = 0;
+
+    virtual void onDirectoryInvalidated() {}
 
     // Load-finished notification (fires exactly once after loadCameraDirectory has populated
     // all three categories).

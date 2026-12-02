@@ -50,19 +50,13 @@ public:
     virtual void removeCameraRelations(const std::vector<std::string>& relationIds) = 0;
 
     // ===== Lifecycle =====
-    // Explicitly trigger "load camera directory data from the database".
-    //   - Must be called after DataWarehouseService has reported the database as bound;
-    //     otherwise the call is ignored and a log line is emitted.
-    //   - Idempotent: subsequent calls while in Loading / Ready state are no-ops;
-    //     in Failed state the call retries.
-    //   - On completion fires ICameraDirectoryServiceCallback::onCameraDirectoryReady;
-    //     on failure fires onCameraDirectoryLoadFailed.
+    // Load the current directory. Account sessions load automatically when ready.
+    // Signed-out calls are ignored. On the legacy path, a call before the shared database
+    // is ready is deferred. Calls while loading or ready are idempotent.
     virtual void loadCameraDirectory() = 0;
 
-    // True after loadCameraDirectory has completed successfully at least once and the in-memory
-    // view reflects the database. Lets late-joining subscribers (which missed the
-    // onCameraDirectoryReady notification) decide whether to perform an initial sync read
-    // instead of waiting for a callback that will never fire again.
+    // True when the current directory is loaded. Late subscribers can use this
+    // to catch up on a missed onCameraDirectoryReady notification.
     [[nodiscard]] virtual bool isCameraDirectoryReady() const = 0;
 };
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -29,6 +30,9 @@ public:
     // that join after the load is already done should call isCameraDirectoryReady() to
     // detect that state instead of waiting for this callback.
     virtual void onCameraDirectoryReady() {}
+
+    // The previous directory and selection have been cleared.
+    virtual void onCameraDirectoryInvalidated() {}
 
     // Directory load failed; the VM keeps whatever data it had and the caller can retry
     // by triggering a reload through the service.
@@ -80,6 +84,10 @@ public:
     // subscribers should check this on init / on registration; if true, they should read
     // the current tree directly because onCameraDirectoryReady will not be re-fired.
     [[nodiscard]] virtual bool isCameraDirectoryReady() const = 0;
+
+    // Changes when the directory is invalidated. Callers can reject actions captured
+    // against a previous directory even if the same node ID exists again.
+    [[nodiscard]] virtual std::uint64_t getDirectoryGeneration() const = 0;
 
     // The current selected camera node id (empty if none). This is VM-owned UI state
     // shared by all subscribers of this VM instance. Multi-window setups create separate

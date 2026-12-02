@@ -53,6 +53,7 @@ void ContactsPageController::init()
     using Emitter = UIViewModelSignalBridge::ContactListViewModelEmitter;
     auto* e = mContactListEmitter.get();
     QObject::connect(e, &Emitter::signals_onContactDirectoryReady,      this, &ContactsPageController::onContactDirectoryReady);
+    QObject::connect(e, &Emitter::signals_onContactDirectoryInvalidated, this, &ContactsPageController::onContactDirectoryInvalidated);
     QObject::connect(e, &Emitter::signals_onContactDirectoryLoadFailed, this, &ContactsPageController::onContactDirectoryLoadFailed);
     QObject::connect(e, &Emitter::signals_onContactSaveFailed,           this, &ContactsPageController::onContactSaveFailed);
     QObject::connect(e, &Emitter::signals_onPersonContactsAdded,      this, &ContactsPageController::onPersonContactsAdded);
@@ -295,6 +296,7 @@ void ContactsPageController::openEditDialog(const QString& mode, const QString& 
         return;
     }
     UIUtilities::WindowGeometry::centerOnParentWhenShown(win);
+    QObject::connect(this, &ContactsPageController::contactDirectoryInvalidated, win.data(), &QQuickWindow::close);
     win->show();
 }
 
@@ -316,6 +318,7 @@ void ContactsPageController::openDeleteDialog(const QString& contactId)
         return;
     }
     UIUtilities::WindowGeometry::centerOnParentWhenShown(win);
+    QObject::connect(this, &ContactsPageController::contactDirectoryInvalidated, win.data(), &QQuickWindow::close);
     win->show();
 }
 
@@ -370,6 +373,27 @@ void ContactsPageController::onContactDirectoryReady()
         mOrgTreeModel->resetFromTree(mContactListViewModel->getContactList());
     }
     setLoadState(Ready);
+}
+
+void ContactsPageController::onContactDirectoryInvalidated()
+{
+    mHasPendingMove = false;
+    mPendingMoveParent.clear();
+    mPendingAddId.clear();
+    mPendingAddParent.clear();
+    mPendingSaveFailures.clear();
+    if (!m_currentContactId.isEmpty())
+    {
+        m_currentContactId.clear();
+        emit currentContactIdChanged();
+        emit currentContactInfoChanged();
+    }
+    if (mOrgTreeModel)
+    {
+        mOrgTreeModel->resetFromTree(nullptr);
+    }
+    setLoadState(NoDirectory);
+    emit contactDirectoryInvalidated();
 }
 
 void ContactsPageController::onContactDirectoryLoadFailed(commonHead::viewModels::model::ContactDirectoryLoadError error)

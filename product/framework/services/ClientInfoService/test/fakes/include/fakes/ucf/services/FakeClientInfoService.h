@@ -44,6 +44,7 @@ public:
 
     // IClientInfoService - App Initialization
     MAKE_MOCK0(initializeAppClient, void(), override);
+    MAKE_MOCK0(initializeSharedDatabase, bool(), override);
     MAKE_CONST_MOCK0(isClientInfoReady, bool(), override);
 
     // IClientInfoService - Paths

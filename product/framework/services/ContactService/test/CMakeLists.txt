@@ -11,14 +11,21 @@ BuildUnitTestModule(
     TARGET_SOURCE
         ${TARGET_SOURCE_FILES_PRIVATE}
     TARGET_ADD_LINK_LIBRARY_PRIVATE
+        AccountServiceImpl
+        ClientInfoServiceImpl
         ContactServiceImpl
         CoreFrameworkApi
+        CoreFrameworkImpl
+        DataWarehouseSchema
         DataWarehouseServiceApi
+        DataWarehouseServiceImpl
         FakeCoreFramework
         FakeClientInfoService
         FakeDataWarehouseService
+        FakeNetworkService
     TARGET_INCLUDE_FOLDER
         .
+        ../../AccountService/test
     IDE_FOLDER
         framework/services/test
 )

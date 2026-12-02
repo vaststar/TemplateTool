@@ -9,7 +9,9 @@
 #include <vector>
 
 #include <commonhead/CommonHeadFramework/ICommonHeadFramework.h>
+#include <commonhead/viewmodels/CameraDirectoryViewModel/CameraDirectoryViewModelCreator.h>
 #include <commonhead/viewmodels/MediaCameraViewModel/MediaCameraViewModelCreator.h>
+#include <fakes/ucf/services/FakeCameraDirectoryService.h>
 #include <ucf/CoreFramework/CoreFrameworkCreator.h>
 #include <ucf/CoreFramework/ICoreFramework.h>
 #include <ucf/services/MediaService/IMediaService.h>
@@ -57,10 +59,11 @@ class ControllableMediaService final
 public:
     std::string getServiceName() const override { return "ControllableMediaService"; }
 
-    std::string openCamera(const ucf::service::media::CameraSource&) override
+    std::string openCamera(const ucf::service::media::CameraSource& source) override
     {
         std::unique_lock lock(mMutex);
         mEvents.emplace_back("open");
+        mOpenedSources.push_back(ucf::service::media::toKey(source));
         mOpenEntered = true;
         mChanged.notify_all();
         mChanged.wait(lock, [this] { return !mBlockOpen; });
@@ -129,6 +132,12 @@ public:
         return mEvents;
     }
 
+    std::vector<std::string> openedSources() const
+    {
+        std::scoped_lock lock(mMutex);
+        return mOpenedSources;
+    }
+
 protected:
     void initService() override {}
     void deinitService() override {}
@@ -147,6 +156,7 @@ private:
     mutable std::mutex mMutex;
     std::condition_variable mChanged;
     std::vector<std::string> mEvents;
+    std::vector<std::string> mOpenedSources;
     bool mBlockOpen{false};
     bool mOpenEntered{false};
 };
@@ -166,6 +176,62 @@ struct MediaCameraViewModelFixture
     std::shared_ptr<ControllableMediaService> mediaService;
     std::shared_ptr<commonHead::ICommonHeadFramework> commonHeadFramework;
     std::shared_ptr<commonHead::viewModels::IMediaCameraViewModel> viewModel;
+};
+
+class DirectoryCamera final : public ucf::service::model::ICameraEntry
+{
+public:
+    explicit DirectoryCamera(int index) : mIndex(index) {}
+
+    std::string getNodeId() const override { return "shared-camera"; }
+    std::string getDisplayName() const override { return "Camera"; }
+    ucf::service::model::CameraNodeStatus getNodeStatus() const override
+    {
+        return ucf::service::model::CameraNodeStatus::Active;
+    }
+    ucf::service::media::CameraSource getSource() const override
+    {
+        return ucf::service::media::LocalCameraSource{mIndex};
+    }
+
+private:
+    int mIndex;
+};
+
+class TestCameraDirectoryService final : public ucf::service::fakes::FakeCameraDirectoryService
+{
+public:
+    void invalidateDirectory()
+    {
+        fireNotification(&ucf::service::ICameraDirectoryServiceCallback::onCameraDirectoryInvalidated);
+    }
+
+    void publishReady()
+    {
+        fireNotification(&ucf::service::ICameraDirectoryServiceCallback::onCameraDirectoryReady);
+    }
+};
+
+class CameraPreviewObserver final : public commonHead::viewModels::ICameraDirectoryViewModelCallback
+{
+public:
+    explicit CameraPreviewObserver(commonHead::viewModels::IMediaCameraViewModel& preview) : mPreview(preview)
+    {
+    }
+
+    void onCameraDirectoryReady() override { ++readyCount; }
+
+    void onCameraDirectoryInvalidated() override
+    {
+        ++invalidatedCount;
+        mPreview.closeCamera();
+    }
+
+    std::size_t readyCount{0};
+    std::size_t invalidatedCount{0};
+
+private:
+    commonHead::viewModels::IMediaCameraViewModel& mPreview;
 };
 
 } // namespace
@@ -310,4 +376,73 @@ TEST_CASE("MediaCameraViewModel destructor closes an active session", "[MediaCam
     REQUIRE(stop != events.end());
     REQUIRE(release != events.end());
     REQUIRE(stop < release);
+}
+
+TEST_CASE("Directory invalidation cancels a pending preview when the next account reuses its camera ID",
+          "[MediaCameraViewModel][CameraDirectoryViewModel][Concurrency]")
+{
+    using namespace commonHead::viewModels;
+
+    MediaCameraViewModelFixture fixture;
+    const auto service = std::make_shared<TestCameraDirectoryService>();
+    ucf::service::model::ICameraEntryPtr camera = std::make_shared<DirectoryCamera>(3);
+    ALLOW_CALL(*service, isCameraDirectoryReady()).LR_RETURN(camera != nullptr);
+    ALLOW_CALL(*service, getCameraGroups()).RETURN(ucf::service::model::CameraGroupArray{});
+    ALLOW_CALL(*service, getCameras()).LR_RETURN(ucf::service::model::CameraEntryArray{camera});
+    ALLOW_CALL(*service, getCameraRelations()).RETURN(ucf::service::model::CameraDirectoryRelationArray{});
+    ALLOW_CALL(*service, getCamera("shared-camera")).LR_RETURN(camera);
+    fixture.coreFramework->registerService<ucf::service::ICameraDirectoryService>(service);
+
+    const auto directory = impl::createCameraDirectoryViewModel(fixture.commonHeadFramework);
+    const auto observer = std::make_shared<CameraPreviewObserver>(*fixture.viewModel);
+    directory->registerCallback(observer);
+    directory->initViewModel();
+    directory->selectCamera("shared-camera");
+    const auto sourceA = directory->getCameraSource("shared-camera");
+    REQUIRE(sourceA);
+    REQUIRE(directory->getCurrentCameraId() == "shared-camera");
+    const auto generationA = directory->getDirectoryGeneration();
+    REQUIRE(observer->readyCount == 1);
+
+    struct UnblockOpen
+    {
+        ControllableMediaService& media;
+        ~UnblockOpen() { media.allowOpen(); }
+    } unblockOpen{*fixture.mediaService};
+    fixture.mediaService->blockOpen();
+    fixture.viewModel->openCamera(*sourceA);
+    REQUIRE(fixture.mediaService->waitForOpenEntered());
+
+    camera.reset();
+    service->invalidateDirectory();
+    CHECK(observer->invalidatedCount == 1);
+    CHECK_FALSE(directory->isCameraDirectoryReady());
+    CHECK(directory->getCurrentCameraId().empty());
+    CHECK(directory->getDirectoryGeneration() != generationA);
+
+    camera = std::make_shared<DirectoryCamera>(7);
+    service->publishReady();
+    CHECK(observer->readyCount == 2);
+    CHECK(directory->isCameraDirectoryReady());
+    CHECK(directory->getCurrentCameraId().empty());
+    CHECK(directory->getDirectoryGeneration() != generationA);
+    const auto sourceB = directory->getCameraSource("shared-camera");
+
+    fixture.mediaService->allowOpen();
+    REQUIRE(fixture.mediaService->waitForEvent("release"));
+    REQUIRE(sourceB);
+    const std::vector<std::string> eventsBeforeSelectingB{"open", "release"};
+    CHECK(fixture.mediaService->events() == eventsBeforeSelectingB);
+    CHECK_FALSE(fixture.viewModel->isOpened());
+
+    directory->selectCamera("shared-camera");
+    fixture.viewModel->openCamera(*sourceB);
+    REQUIRE(fixture.mediaService->waitForEvent("start"));
+    directory->unRegisterCallback(observer);
+    fixture.viewModel.reset();
+
+    const std::vector<std::string> expectedEvents{"open", "release", "open", "start", "stop", "release"};
+    CHECK(fixture.mediaService->events() == expectedEvents);
+    const std::vector<std::string> expectedSources{"local:3", "local:7"};
+    CHECK(fixture.mediaService->openedSources() == expectedSources);
 }

@@ -16,7 +16,7 @@ enum class ContactNotificationSource {
     Reconcile,
 };
 
-// Internal sink: Model invokes it after a state change; Service translates to outward callbacks.
+// Internal sink: Manager invokes it after a state change; Service translates to outward callbacks.
 class IContactNotificationSink
 {
 public:

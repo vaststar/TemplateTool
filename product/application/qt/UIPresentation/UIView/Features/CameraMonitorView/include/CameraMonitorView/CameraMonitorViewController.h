@@ -1,16 +1,21 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QVariantMap>
 #include <QtQml>
 
 #include <UIViewCore/UIViewController.h>
 #include "CameraDirectoryItemModel.h"
+
+class MediaCameraViewController;
+class QQuickWindow;
 
 namespace commonHead::viewModels {
     class ICameraDirectoryViewModel;
@@ -29,9 +34,10 @@ class CameraMonitorViewController : public UIViewController
     Q_PROPERTY(QString currentCameraId READ getCurrentCameraId NOTIFY currentCameraChanged)
     Q_PROPERTY(QString currentCameraName READ getCurrentCameraName NOTIFY currentCameraChanged)
     Q_PROPERTY(LoadState loadState READ getLoadState NOTIFY loadStateChanged)
+    Q_PROPERTY(QString directoryToken READ getDirectoryToken NOTIFY directoryTokenChanged)
     QML_ELEMENT
 public:
-    enum LoadState { Loading = 0, Ready = 1, Error = 2 };
+    enum LoadState { Loading = 0, Ready = 1, Error = 2, Unavailable = 3 };
     Q_ENUM(LoadState)
 
     explicit CameraMonitorViewController(QObject* parent = nullptr);
@@ -41,8 +47,11 @@ public:
     QString getCurrentCameraId() const;
     QString getCurrentCameraName() const;
     LoadState getLoadState() const;
+    QString getDirectoryToken() const;
 
 public slots:
+    Q_INVOKABLE bool isCurrentDirectoryToken(const QString& token) const;
+    Q_INVOKABLE QString cameraNodeForDragData(const QString& data) const;
     Q_INVOKABLE void selectNode(const QString& nodeId);
 
     // Drag-drop / re-parent.
@@ -68,15 +77,17 @@ public slots:
     //   { "kind": "local",   "index": int }
     //   { "kind": "network", "url": str, "transport": str,
     //                        "openTimeoutMs": int, "readTimeoutMs": int }
-    Q_INVOKABLE QVariantMap cameraSourceForNode(const QString& nodeId) const;
+    Q_INVOKABLE QVariantMap cameraSourceForNode(const QString& nodeId, const QString& token) const;
 
     // Pops a standalone preview window for nodeId. No-op for unknown ids.
-    Q_INVOKABLE void openCameraWindow(const QString& nodeId);
+    Q_INVOKABLE void openCameraWindow(const QString& nodeId, const QString& token);
 
 signals:
     void cameraTreeModelChanged();
     void currentCameraChanged();
     void loadStateChanged();
+    void directoryTokenChanged();
+    void directoryInvalidated();
     void nodeMoved(QString newParentId);
     // Fired once a freshly-added node has materialised in the tree model, so the view
     // can expand its parent and select it.
@@ -87,6 +98,7 @@ protected:
 
 private:
     void onCameraDirectoryReady();
+    void onCameraDirectoryInvalidated();
     void onCameraDirectoryLoadFailed(commonHead::viewModels::model::CameraDirectoryLoadError error);
     void onCurrentCameraChanged(const QString& nodeId);
     void onCameraGroupsAdded(const std::vector<commonHead::viewModels::model::CameraDirectoryNodeData>& groups);
@@ -100,6 +112,9 @@ private:
     void onCameraRelationsRemoved(const std::vector<std::string>& ids);
 
     void setLoadState(LoadState s);
+    void setDirectoryToken(const QString& token);
+    void trackDirectoryWindow(QQuickWindow* window, MediaCameraViewController* preview = nullptr);
+    void closeDirectoryWindows();
     bool canAddUnder(const QString& parentId, int nodeType) const;
     bool canRemove(const QString& nodeId) const;
     // Display name of an existing node (empty if unknown).
@@ -116,6 +131,16 @@ private:
 private:
     std::shared_ptr<commonHead::viewModels::ICameraDirectoryViewModel> mCameraDirectoryViewModel;
     std::shared_ptr<UIViewModelSignalBridge::CameraDirectoryViewModelEmitter> mCameraDirectoryEmitter;
+
+    struct DirectoryWindow
+    {
+        QPointer<QQuickWindow> window;
+        QPointer<MediaCameraViewController> preview;
+    };
+    std::vector<DirectoryWindow> mDirectoryWindows;
+    const QString mMonitorToken;
+    QString mDirectoryToken;
+    std::uint64_t mDirectoryGeneration = 0;
 
     CameraDirectoryItemModel* mCameraTreeModel = nullptr;
     QString   mCurrentCameraId;

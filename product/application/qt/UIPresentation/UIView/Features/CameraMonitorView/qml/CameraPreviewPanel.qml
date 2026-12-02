@@ -25,6 +25,16 @@ Item {
         }
     }
 
+    Connections {
+        target: root.controller
+        function onDirectoryInvalidated() {
+            for (let i = 0; i < root.slotCount; ++i) {
+                const slot = slotsRepeater.itemAt(i);
+                if (slot) slot.clearCamera();
+            }
+        }
+    }
+
     Rectangle {
         anchors.fill: parent
         color: UTComponentUtil.getPlainUIColor(UIColorToken.Main_Window_Background, UIColorState.Normal)
@@ -48,6 +58,7 @@ Item {
                 readonly property int slotIndex: index
 
                 property string currentNodeId: ""
+                property string directoryToken: ""
 
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -65,20 +76,24 @@ Item {
                 }
 
                 function clearCamera() {
-                    slot.currentNodeId = "";
+                    const item = contentLoader.item;
+                    if (item && item.controller) item.controller.closeCamera();
                     contentLoader.active = false;
+                    slot.currentNodeId = "";
+                    slot.directoryToken = "";
                 }
 
-                function assignCamera(nodeId) {
-                    if (!nodeId) return;
-                    if (nodeId === slot.currentNodeId) return;
-                    var src = root.controller.cameraSourceForNode(nodeId);
-                    if (!src || !src.kind) return;
+                function assignCamera(nodeId, token) {
+                    if (!nodeId || !root.controller.isCurrentDirectoryToken(token)) return false;
+                    if (nodeId === slot.currentNodeId && token === slot.directoryToken) return true;
+                    const src = root.controller.cameraSourceForNode(nodeId, token);
+                    if (!src || !src.kind) return false;
                     root._evictDuplicates(nodeId, slot.slotIndex);
+                    slot.clearCamera();
                     slot.currentNodeId = nodeId;
-                    // Tear down before re-creating so the prior VM releases first.
-                    contentLoader.active = false;
+                    slot.directoryToken = token;
                     contentLoader.active = true;
+                    return true;
                 }
 
                 Loader {
@@ -108,9 +123,12 @@ Item {
                     anchors.fill: parent
                     keys: ["text/x-camera-node-id"]
                     onDropped: function(drop) {
-                        var nodeId = drop.getDataAsString("text/x-camera-node-id");
-                        if (nodeId) slot.assignCamera(nodeId);
-                        drop.acceptProposedAction();
+                        const data = drop.getDataAsString("text/x-camera-node-id");
+                        const nodeId = root.controller.cameraNodeForDragData(data);
+                        if (slot.assignCamera(nodeId, root.controller.directoryToken))
+                            drop.acceptProposedAction();
+                        else
+                            drop.accepted = false;
                     }
                 }
 
@@ -121,7 +139,7 @@ Item {
                     acceptedButtons: Qt.LeftButton
                     onDoubleClicked: (mouse) => {
                         if (slot.currentNodeId !== "") {
-                            root.controller.openCameraWindow(slot.currentNodeId);
+                            root.controller.openCameraWindow(slot.currentNodeId, slot.directoryToken);
                         }
                     }
                 }
@@ -132,8 +150,11 @@ Item {
                         if (!contentLoader.item) return;
                         var mc = contentLoader.item.controller;
                         if (!mc) return;
+                        const nodeId = slot.currentNodeId;
+                        const token = slot.directoryToken;
+                        if (!root.controller.isCurrentDirectoryToken(token)) return;
                         root.controller.setupController(mc);
-                        var src = root.controller.cameraSourceForNode(slot.currentNodeId);
+                        const src = root.controller.cameraSourceForNode(nodeId, token);
                         if (!src || !src.kind) return;
                         if (src.kind === "local") {
                             mc.openLocalCamera(src.index);

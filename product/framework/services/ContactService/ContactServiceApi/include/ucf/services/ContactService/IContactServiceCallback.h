@@ -56,7 +56,10 @@ public:
     virtual ~IContactServiceCallback() = default;
 
 public:
-    // Directory load finished successfully.
+    // The previous directory is no longer current. Discard its displayed data.
+    virtual void onContactDirectoryInvalidated() {}
+
+    // The current directory is ready to read.
     virtual void onContactDirectoryReady() {}
 
     // Directory load failed; retry via loadContactDirectory().

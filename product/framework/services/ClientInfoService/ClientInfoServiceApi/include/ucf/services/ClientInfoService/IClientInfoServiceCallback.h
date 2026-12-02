@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace ucf::service{
@@ -21,6 +22,9 @@ class IClientInfoServiceCallback
 {
 public:
     virtual ~ IClientInfoServiceCallback() = default;
+
+    // Fired once by ClientInfoService after its shared database can be queried.
+    virtual void onSharedDatabaseReady(const std::string& /*dbId*/) {}
 
     // Fired exactly once after language/theme have been populated from the DB.
     // Late subscribers must check IClientInfoService::isClientInfoReady() because

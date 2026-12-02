@@ -29,6 +29,9 @@ public:
     void onCameraDirectoryReady() override
     { emit signals_onCameraDirectoryReady(); }
 
+    void onCameraDirectoryInvalidated() override
+    { emit signals_onCameraDirectoryInvalidated(); }
+
     void onCameraDirectoryLoadFailed(commonHead::viewModels::model::CameraDirectoryLoadError error) override
     { emit signals_onCameraDirectoryLoadFailed(error); }
 
@@ -58,6 +61,7 @@ public:
 
 signals:
     void signals_onCameraDirectoryReady();
+    void signals_onCameraDirectoryInvalidated();
     void signals_onCameraDirectoryLoadFailed(commonHead::viewModels::model::CameraDirectoryLoadError error);
 
     void signals_onCameraGroupsAdded(const std::vector<NodeData>& groups);

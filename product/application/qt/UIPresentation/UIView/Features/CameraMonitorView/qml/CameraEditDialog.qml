@@ -21,6 +21,7 @@ UTDialog {
 
     // Injected via createWithInitialProperties() by the controller.
     required property var controller
+    required property string directoryToken
     required property string mode        // "add_group" | "add_camera" | "edit"
     required property string parentId
     required property string editId
@@ -45,7 +46,7 @@ UTDialog {
 
     function _confirm() {
         const name = nameField.text.trim();
-        if (!formValid) return;
+        if (!formValid || !controller || !controller.isCurrentDirectoryToken(directoryToken)) return;
         if (mode === "add_group") {
             controller.addGroup(parentId, { displayName: name });
         } else if (mode === "add_camera") {

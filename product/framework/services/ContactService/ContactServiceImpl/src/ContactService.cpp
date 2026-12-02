@@ -1,6 +1,10 @@
 #include "ContactService.h"
 
+#include <mutex>
+#include <utility>
+
 #include <ucf/CoreFramework/ICoreFramework.h>
+#include <ucf/services/AccountService/IAccountService.h>
 #include <ucf/services/ContactService/ContactServiceCreator.h>
 #include <ucf/services/DataWarehouseService/IDataWarehouseService.h>
 #include <ucf/services/NetworkService/INetworkService.h>
@@ -21,14 +25,20 @@ public:
     ucf::framework::ICoreFrameworkWPtr getCoreFramework() const;
     ContactManager& getManager();
     const ContactManager& getManager() const;
+
+    enum class Subscription { None, Account, Warehouse };
+
+    std::mutex mSubscriptionMutex;
+    Subscription mSubscription = Subscription::None;
+
 private:
     ucf::framework::ICoreFrameworkWPtr mCoreFrameworkWPtr;
-    std::unique_ptr<ContactManager> mManager;
+    std::shared_ptr<ContactManager> mManager;
 };
 
 ContactService::DataPrivate::DataPrivate(ucf::framework::ICoreFrameworkWPtr coreFramework)
     : mCoreFrameworkWPtr(coreFramework)
-    , mManager(std::make_unique<ContactManager>(coreFramework))
+    , mManager(std::make_shared<ContactManager>(coreFramework))
 {
 }
 
@@ -82,10 +92,27 @@ void ContactService::initService()
 
     if (auto coreFramework = mDataPrivate->getCoreFramework().lock())
     {
-        coreFramework->registerCallback(shared_from_this());
-        if (auto dataWarehouseService = coreFramework->getService<ucf::service::IDataWarehouseService>().lock())
+        coreFramework->registerCallback(self);
+        if (auto accountService = coreFramework->getService<IAccountService>().lock())
         {
-            dataWarehouseService->registerCallback(shared_from_this());
+            {
+                std::scoped_lock lock(mDataPrivate->mSubscriptionMutex);
+                mDataPrivate->getManager().enableAccountSessions();
+                mDataPrivate->mSubscription = DataPrivate::Subscription::Account;
+            }
+            accountService->registerCallback(self);
+            if (auto session = accountService->currentSession())
+            {
+                onUserSessionReady(*session);
+            }
+        }
+        else if (auto dataWarehouseService = coreFramework->getService<IDataWarehouseService>().lock())
+        {
+            {
+                std::scoped_lock lock(mDataPrivate->mSubscriptionMutex);
+                mDataPrivate->mSubscription = DataPrivate::Subscription::Warehouse;
+            }
+            dataWarehouseService->registerCallback(self);
             SERVICE_LOG_DEBUG("registered DataWarehouseService callback");
         }
         else
@@ -101,12 +128,29 @@ void ContactService::initService()
 
 void ContactService::deinitService()
 {
+    DataPrivate::Subscription subscription;
+    {
+        std::scoped_lock lock(mDataPrivate->mSubscriptionMutex);
+        subscription = std::exchange(mDataPrivate->mSubscription, DataPrivate::Subscription::None);
+    }
+
+    const auto self = shared_from_this();
     if (auto coreFramework = mDataPrivate->getCoreFramework().lock())
     {
-        coreFramework->unRegisterCallback(shared_from_this());
-        if (auto dataWarehouseService = coreFramework->getService<ucf::service::IDataWarehouseService>().lock())
+        coreFramework->unRegisterCallback(self);
+        if (subscription == DataPrivate::Subscription::Account)
         {
-            dataWarehouseService->unRegisterCallback(shared_from_this());
+            if (auto accountService = coreFramework->getService<IAccountService>().lock())
+            {
+                accountService->unRegisterCallback(self);
+            }
+        }
+        else if (subscription == DataPrivate::Subscription::Warehouse)
+        {
+            if (auto warehouse = coreFramework->getService<IDataWarehouseService>().lock())
+            {
+                warehouse->unRegisterCallback(self);
+            }
         }
     }
 }
@@ -121,7 +165,8 @@ std::vector<ServiceDependency> ContactService::dependencies() const
     return {
         { std::type_index(typeid(INetworkService)), DependencyKind::Required },
         { std::type_index(typeid(IDataWarehouseService)), DependencyKind::Required },
-        { std::type_index(typeid(IClientInfoService)), DependencyKind::Required }
+        { std::type_index(typeid(IClientInfoService)), DependencyKind::Required },
+        { std::type_index(typeid(IAccountService)), DependencyKind::Optional }
     };
 }
 
@@ -137,10 +182,65 @@ void ContactService::onCoreFrameworkExit()
 
 void ContactService::OnDatabaseInitialized(const std::string& dbId)
 {
-    SERVICE_LOG_DEBUG(
-        "Database-initialized notification received, databaseId: "
-        << dbId);
-    mDataPrivate->getManager().bindDatabase(dbId);
+    {
+        std::scoped_lock lock(mDataPrivate->mSubscriptionMutex);
+        if (mDataPrivate->mSubscription != DataPrivate::Subscription::Warehouse)
+        {
+            return;
+        }
+    }
+    mDataPrivate->getManager().bindLegacyDatabase(dbId);
+}
+
+void ContactService::onUserSessionReady(const UserSession& session)
+{
+    auto& manager = mDataPrivate->getManager();
+    const auto isCurrent = [&] {
+        if (mDataPrivate->mSubscription != DataPrivate::Subscription::Account)
+        {
+            return false;
+        }
+        const auto coreFramework = mDataPrivate->getCoreFramework().lock();
+        const auto accountService = coreFramework ? coreFramework->getService<IAccountService>().lock() : nullptr;
+        const auto current = accountService ? accountService->currentSession() : std::nullopt;
+        return current && current->sessionId == session.sessionId &&
+               current->userId == session.userId && current->dbId == session.dbId;
+    };
+    {
+        std::unique_lock lock(mDataPrivate->mSubscriptionMutex);
+        if (!isCurrent())
+        {
+            return;
+        }
+        if (manager.endPreviousSession(session))
+        {
+            lock.unlock();
+            fireNotification(&IContactServiceCallback::onContactDirectoryInvalidated);
+            lock.lock();
+            if (!isCurrent())
+            {
+                return;
+            }
+        }
+        if (!manager.startSession(session))
+        {
+            return;
+        }
+    }
+    manager.loadContactDirectory();
+}
+
+void ContactService::onUserSessionEnded(const UserSession& session)
+{
+    {
+        std::scoped_lock lock(mDataPrivate->mSubscriptionMutex);
+        if (mDataPrivate->mSubscription != DataPrivate::Subscription::Account ||
+            !mDataPrivate->getManager().endSession(session))
+        {
+            return;
+        }
+    }
+    fireNotification(&IContactServiceCallback::onContactDirectoryInvalidated);
 }
 
 // ===== Read =====

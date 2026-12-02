@@ -661,6 +661,15 @@ void ContactListViewModel::onContactDirectoryReady()
     fireNotification(&IContactListViewModelCallback::onContactDirectoryReady);
 }
 
+void ContactListViewModel::onContactDirectoryInvalidated()
+{
+    {
+        std::scoped_lock lock(mTreeMutex);
+        mTree.reset();
+    }
+    fireNotification(&IContactListViewModelCallback::onContactDirectoryInvalidated);
+}
+
 void ContactListViewModel::onContactDirectoryLoadFailed(ucf::service::ContactDirectoryLoadError error)
 {
     CONTACT_LIST_VIEW_MODEL_LOG_ERROR("onContactDirectoryLoadFailed received from service, slice:" << static_cast<int>(mInterestedRelationType)

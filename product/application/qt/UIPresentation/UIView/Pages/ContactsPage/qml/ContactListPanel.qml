@@ -9,6 +9,7 @@ Item {
     id: root
 
     required property ContactsPageController controller
+    property int directoryVersion: 0
 
     function clearSearch(refocus) {
         searchField.text = "";
@@ -162,8 +163,10 @@ Item {
         }
         // Once a freshly-added node exists in the model, expand its parent and select it.
         function onContactAdded(newId, parentId) {
+            const version = root.directoryVersion;
             root.clearSearch(false);
             Qt.callLater(function() {
+                if (version !== root.directoryVersion) return;
                 const tv = treeContainer.treeView;
                 if (!tv) return;
                 if (parentId !== "") {
@@ -173,6 +176,11 @@ Item {
                 }
                 controller.selectContact(newId);
             });
+        }
+        function onContactDirectoryInvalidated() {
+            ++root.directoryVersion;
+            contextMenu.close();
+            root.clearSearch(false);
         }
         function onSearchTextChanged() {
             Qt.callLater(function() {
@@ -222,7 +230,7 @@ Item {
         }
     }
 
-    // Loading / error overlay (shown when tree is not Ready)
+    // Directory status (shown when the tree is unavailable)
     Item {
         anchors {
             left: parent.left
@@ -237,6 +245,7 @@ Item {
             text: {
                 if (!controller) return "";
                 if (controller.loadState === ContactsPageController.Error) return qsTr("Loading failed");
+                if (controller.loadState === ContactsPageController.NoDirectory) return qsTr("No contact directory");
                 return qsTr("Loading…");
             }
             fontEnum: UIFontToken.Body_Text

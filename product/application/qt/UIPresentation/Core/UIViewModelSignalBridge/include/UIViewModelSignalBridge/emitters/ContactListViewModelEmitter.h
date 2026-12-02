@@ -28,6 +28,9 @@ public:
     void onContactDirectoryReady() override
     { emit signals_onContactDirectoryReady(); }
 
+    void onContactDirectoryInvalidated() override
+    { emit signals_onContactDirectoryInvalidated(); }
+
     void onContactDirectoryLoadFailed(commonHead::viewModels::model::ContactDirectoryLoadError error) override
     { emit signals_onContactDirectoryLoadFailed(error); }
 
@@ -56,6 +59,7 @@ public:
 
 signals:
     void signals_onContactDirectoryReady();
+    void signals_onContactDirectoryInvalidated();
     void signals_onContactDirectoryLoadFailed(commonHead::viewModels::model::ContactDirectoryLoadError error);
     void signals_onContactSaveFailed(const SaveFailure& failure);
 

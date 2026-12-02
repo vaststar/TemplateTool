@@ -6,8 +6,6 @@
 #include <unordered_map>
 
 #include <ucf/CoreFramework/ICoreFramework.h>
-#include <ucf/services/ClientInfoService/IClientInfoService.h>
-#include <ucf/services/DataWarehouseService/DatabaseConfig.h>
 #include <ucf/services/DataWarehouseService/DatabaseDataRecord.h>
 #include <ucf/services/DataWarehouseService/DatabaseDataValue.h>
 #include <ucf/services/DataWarehouseService/IDataWarehouseService.h>
@@ -31,38 +29,9 @@ ContactDBAccess::ContactDBAccess(ucf::framework::ICoreFrameworkWPtr coreFramewor
 {
 }
 
-void ContactDBAccess::setDatabaseId(const std::string& dbId)
-{
-    mDatabaseId = dbId;
-}
-
-const std::string& ContactDBAccess::getDatabaseId() const
-{
-    return mDatabaseId;
-}
-
-std::string ContactDBAccess::resolveDatabaseId() const
-{
-    if (!mDatabaseId.empty())
-    {
-        return mDatabaseId;
-    }
-    auto coreFramework = mCoreFrameworkWPtr.lock();
-    if (!coreFramework)
-    {
-        return {};
-    }
-    auto clientInfoService = coreFramework->getService<ucf::service::IClientInfoService>().lock();
-    if (!clientInfoService)
-    {
-        return {};
-    }
-    return clientInfoService->getSharedDBConfig().getDBId();
-}
-
 // ===== Load =====
 
-void ContactDBAccess::loadPersonContacts(LoadPersonsCallback callback) const
+void ContactDBAccess::loadPersonContacts(const std::string& dbId, LoadPersonsCallback callback) const
 {
     auto coreFramework = mCoreFrameworkWPtr.lock();
     if (!coreFramework)
@@ -74,7 +43,6 @@ void ContactDBAccess::loadPersonContacts(LoadPersonsCallback callback) const
     {
         return;
     }
-    const std::string dbId = resolveDatabaseId();
     if (dbId.empty())
     {
         return;
@@ -171,7 +139,7 @@ void ContactDBAccess::loadPersonContacts(LoadPersonsCallback callback) const
         });
 }
 
-void ContactDBAccess::loadGroupContacts(LoadGroupsCallback callback) const
+void ContactDBAccess::loadGroupContacts(const std::string& dbId, LoadGroupsCallback callback) const
 {
     auto coreFramework = mCoreFrameworkWPtr.lock();
     if (!coreFramework)
@@ -183,7 +151,6 @@ void ContactDBAccess::loadGroupContacts(LoadGroupsCallback callback) const
     {
         return;
     }
-    const std::string dbId = resolveDatabaseId();
     if (dbId.empty())
     {
         return;
@@ -403,7 +370,7 @@ void ContactDBAccess::loadGroupContacts(LoadGroupsCallback callback) const
         });
 }
 
-void ContactDBAccess::loadContactRelations(LoadRelationsCallback callback) const
+void ContactDBAccess::loadContactRelations(const std::string& dbId, LoadRelationsCallback callback) const
 {
     auto coreFramework = mCoreFrameworkWPtr.lock();
     if (!coreFramework)
@@ -415,7 +382,6 @@ void ContactDBAccess::loadContactRelations(LoadRelationsCallback callback) const
     {
         return;
     }
-    const std::string dbId = resolveDatabaseId();
     if (dbId.empty())
     {
         return;
@@ -460,7 +426,7 @@ void ContactDBAccess::loadContactRelations(LoadRelationsCallback callback) const
 
 // ===== Persist =====
 
-ContactWriteError ContactDBAccess::insertPersonContacts(const model::PersonContactArray& persons) const
+ContactWriteError ContactDBAccess::insertPersonContacts(const std::string& dbId, const model::PersonContactArray& persons) const
 {
     if (persons.empty())
     {
@@ -476,7 +442,6 @@ ContactWriteError ContactDBAccess::insertPersonContacts(const model::PersonConta
     {
         return ContactWriteError::StorageUnavailable;
     }
-    const std::string dbId = resolveDatabaseId();
     if (dbId.empty())
     {
         return ContactWriteError::DatabaseNotReady;
@@ -544,7 +509,7 @@ ContactWriteError ContactDBAccess::insertPersonContacts(const model::PersonConta
     return toContactWriteError(succeeded);
 }
 
-ContactWriteError ContactDBAccess::updatePersonContact(const model::IPersonContactPtr& person) const
+ContactWriteError ContactDBAccess::updatePersonContact(const std::string& dbId, const model::IPersonContactPtr& person) const
 {
     if (!person)
     {
@@ -560,7 +525,6 @@ ContactWriteError ContactDBAccess::updatePersonContact(const model::IPersonConta
     {
         return ContactWriteError::StorageUnavailable;
     }
-    const std::string dbId = resolveDatabaseId();
     if (dbId.empty())
     {
         return ContactWriteError::DatabaseNotReady;
@@ -612,7 +576,7 @@ ContactWriteError ContactDBAccess::updatePersonContact(const model::IPersonConta
     return toContactWriteError(succeeded);
 }
 
-ContactWriteError ContactDBAccess::deletePersonContact(const std::string& contactId) const
+ContactWriteError ContactDBAccess::deletePersonContact(const std::string& dbId, const std::string& contactId) const
 {
     auto coreFramework = mCoreFrameworkWPtr.lock();
     if (!coreFramework)
@@ -624,7 +588,6 @@ ContactWriteError ContactDBAccess::deletePersonContact(const std::string& contac
     {
         return ContactWriteError::StorageUnavailable;
     }
-    const std::string dbId = resolveDatabaseId();
     if (dbId.empty())
     {
         return ContactWriteError::DatabaseNotReady;
@@ -648,7 +611,7 @@ ContactWriteError ContactDBAccess::deletePersonContact(const std::string& contac
     return toContactWriteError(succeeded);
 }
 
-ContactWriteError ContactDBAccess::insertGroupContacts(const model::GroupContactArray& groups) const
+ContactWriteError ContactDBAccess::insertGroupContacts(const std::string& dbId, const model::GroupContactArray& groups) const
 {
     if (groups.empty())
     {
@@ -664,7 +627,6 @@ ContactWriteError ContactDBAccess::insertGroupContacts(const model::GroupContact
     {
         return ContactWriteError::StorageUnavailable;
     }
-    const std::string dbId = resolveDatabaseId();
     if (dbId.empty())
     {
         return ContactWriteError::DatabaseNotReady;
@@ -769,7 +731,7 @@ ContactWriteError ContactDBAccess::insertGroupContacts(const model::GroupContact
     return toContactWriteError(succeeded);
 }
 
-ContactWriteError ContactDBAccess::updateGroupContact(const model::IGroupContactPtr& group) const
+ContactWriteError ContactDBAccess::updateGroupContact(const std::string& dbId, const model::IGroupContactPtr& group) const
 {
     if (!group)
     {
@@ -785,7 +747,6 @@ ContactWriteError ContactDBAccess::updateGroupContact(const model::IGroupContact
     {
         return ContactWriteError::StorageUnavailable;
     }
-    const std::string dbId = resolveDatabaseId();
     if (dbId.empty())
     {
         return ContactWriteError::DatabaseNotReady;
@@ -865,7 +826,7 @@ ContactWriteError ContactDBAccess::updateGroupContact(const model::IGroupContact
     return toContactWriteError(succeeded);
 }
 
-ContactWriteError ContactDBAccess::deleteGroupContact(const std::string& contactId) const
+ContactWriteError ContactDBAccess::deleteGroupContact(const std::string& dbId, const std::string& contactId) const
 {
     auto coreFramework = mCoreFrameworkWPtr.lock();
     if (!coreFramework)
@@ -877,7 +838,6 @@ ContactWriteError ContactDBAccess::deleteGroupContact(const std::string& contact
     {
         return ContactWriteError::StorageUnavailable;
     }
-    const std::string dbId = resolveDatabaseId();
     if (dbId.empty())
     {
         return ContactWriteError::DatabaseNotReady;
@@ -920,7 +880,7 @@ ContactWriteError ContactDBAccess::deleteGroupContact(const std::string& contact
     return toContactWriteError(succeeded);
 }
 
-ContactWriteError ContactDBAccess::insertContactRelations(const model::ContactRelationArray& relations) const
+ContactWriteError ContactDBAccess::insertContactRelations(const std::string& dbId, const model::ContactRelationArray& relations) const
 {
     if (relations.empty())
     {
@@ -936,7 +896,6 @@ ContactWriteError ContactDBAccess::insertContactRelations(const model::ContactRe
     {
         return ContactWriteError::StorageUnavailable;
     }
-    const std::string dbId = resolveDatabaseId();
     if (dbId.empty())
     {
         return ContactWriteError::DatabaseNotReady;
@@ -966,7 +925,7 @@ ContactWriteError ContactDBAccess::insertContactRelations(const model::ContactRe
     return toContactWriteError(succeeded);
 }
 
-ContactWriteError ContactDBAccess::updateContactRelation(const model::IContactRelationPtr& relation) const
+ContactWriteError ContactDBAccess::updateContactRelation(const std::string& dbId, const model::IContactRelationPtr& relation) const
 {
     if (!relation)
     {
@@ -982,7 +941,6 @@ ContactWriteError ContactDBAccess::updateContactRelation(const model::IContactRe
     {
         return ContactWriteError::StorageUnavailable;
     }
-    const std::string dbId = resolveDatabaseId();
     if (dbId.empty())
     {
         return ContactWriteError::DatabaseNotReady;
@@ -1006,7 +964,7 @@ ContactWriteError ContactDBAccess::updateContactRelation(const model::IContactRe
     return toContactWriteError(updatedCount == 1);
 }
 
-ContactWriteError ContactDBAccess::deleteContactRelation(const std::string& relationId) const
+ContactWriteError ContactDBAccess::deleteContactRelation(const std::string& dbId, const std::string& relationId) const
 {
     auto coreFramework = mCoreFrameworkWPtr.lock();
     if (!coreFramework)
@@ -1018,7 +976,6 @@ ContactWriteError ContactDBAccess::deleteContactRelation(const std::string& rela
     {
         return ContactWriteError::StorageUnavailable;
     }
-    const std::string dbId = resolveDatabaseId();
     if (dbId.empty())
     {
         return ContactWriteError::DatabaseNotReady;
