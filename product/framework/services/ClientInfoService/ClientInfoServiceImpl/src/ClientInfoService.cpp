@@ -84,10 +84,7 @@ ClientInfoService::~ClientInfoService()
 
 void ClientInfoService::initService()
 {
-    // Wire reverse notification via internal sink: the model invokes our sink
-    // methods after a state change and we forward them through NotificationHelper.
-    // Sink is stored as weak_ptr inside the model so async DB callbacks arriving
-    // after teardown are safe.
+    // Forward internal Manager and Model events through NotificationHelper.
     mDataPrivate->getClientInfoManager().setNotificationSink(
         std::weak_ptr<IClientInfoNotificationSink>(
             std::static_pointer_cast<IClientInfoNotificationSink>(shared_from_this())));
@@ -285,20 +282,9 @@ std::string ClientInfoService::getInstallDirectory() const
     return mDataPrivate->getClientInfoManager().getInstallDirectory();
 }
 
-bool ClientInfoService::initializeAppClient()
+void ClientInfoService::initializeAppClient()
 {
-    auto& manager = mDataPrivate->getClientInfoManager();
-    const auto dbId = manager.openSharedDatabase();
-    if (!dbId)
-    {
-        return false;
-    }
-    if (!mSharedDatabaseReady.exchange(true))
-    {
-        fireNotification(&IClientInfoServiceCallback::onSharedDatabaseReady, *dbId);
-        manager.loadSharedDatabaseSettings(*dbId);
-    }
-    return true;
+    mDataPrivate->getClientInfoManager().initializeAppClient();
 }
 
 bool ClientInfoService::isClientInfoReady() const
@@ -307,6 +293,11 @@ bool ClientInfoService::isClientInfoReady() const
 }
 
 // ===== IClientInfoNotificationSink =====
+
+void ClientInfoService::onSharedDatabaseReady(const std::string& dbId)
+{
+    fireNotification(&IClientInfoServiceCallback::onSharedDatabaseReady, dbId);
+}
 
 void ClientInfoService::onClientInfoReady()
 {

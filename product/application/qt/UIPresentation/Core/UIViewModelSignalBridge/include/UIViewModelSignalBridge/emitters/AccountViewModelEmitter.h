@@ -2,10 +2,12 @@
 
 #include <QMetaType>
 #include <QObject>
+#include <QString>
 #include <UIViewModelSignalBridge/UIViewModelSignalBridgeExport.h>
 #include <commonhead/viewmodels/AccountViewModel/IAccountViewModel.h>
 
 Q_DECLARE_METATYPE(commonHead::viewModels::AccountAutoLoginEvent)
+Q_DECLARE_METATYPE(commonHead::viewModels::AccountLoginResult)
 
 namespace UIViewModelSignalBridge {
 
@@ -28,9 +30,15 @@ public:
         emit signals_onAutoLoginEvent(event);
     }
 
+    void onLoginFinished(const std::string& requestId, commonHead::viewModels::AccountLoginResult result) override
+    {
+        emit signals_onLoginFinished(QString::fromStdString(requestId), result);
+    }
+
 signals:
     void signals_onAccountChanged();
     void signals_onAutoLoginEvent(commonHead::viewModels::AccountAutoLoginEvent event);
+    void signals_onLoginFinished(const QString& requestId, commonHead::viewModels::AccountLoginResult result);
 };
 
 } // namespace UIViewModelSignalBridge

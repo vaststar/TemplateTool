@@ -8,6 +8,7 @@
 
 #include <ucf/CoreFramework/ICoreFramework.h>
 #include <ucf/services/AccountService/AccountServiceImplExport.h>
+#include <ucf/services/AccountService/AccountTypes.h>
 
 namespace ucf::service {
 
@@ -21,8 +22,9 @@ public:
 
     [[nodiscard]] bool bindSharedDatabase(const std::string& dbId);
     [[nodiscard]] bool loadAutoLoginUserId(std::optional<std::string>& candidate) const;
-    [[nodiscard]] std::vector<std::string> listLocalProfiles() const;
-    [[nodiscard]] bool insertLocalProfile(const std::string& userId) const;
+    [[nodiscard]] std::vector<AccountInfo> listAccounts() const;
+    [[nodiscard]] std::optional<AccountInfo> getAccount(const std::string& userId) const;
+    [[nodiscard]] bool insertProfile(const std::string& userId, const std::optional<std::string>& displayName) const;
     [[nodiscard]] std::optional<bool> loadLocalProfileRestorePermission(const std::string& userId) const;
     [[nodiscard]] bool saveRememberedAccount(const std::string& userId, bool remember) const;
 
@@ -30,6 +32,7 @@ public:
     ACCOUNT_SERVICE_IMPL_API DbCloseResult closeUserDatabase(const std::string& userId) const;
 
 private:
+    [[nodiscard]] std::vector<AccountInfo> readAccounts(const std::optional<std::string>& userId) const;
     [[nodiscard]] std::string sharedDatabaseId() const;
     [[nodiscard]] std::shared_ptr<IDataWarehouseService> getDataWarehouseService() const;
 

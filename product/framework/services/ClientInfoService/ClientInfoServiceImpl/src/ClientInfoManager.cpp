@@ -103,14 +103,19 @@ std::vector<model::ThemeType> ClientInfoManager::getSupportedThemeTypes() const
 
 // ===== Startup =====
 
-std::optional<std::string> ClientInfoManager::openSharedDatabase() const
+void ClientInfoManager::initializeAppClient()
 {
-    return mClientInfoModel->openSharedDatabase(getNativeDataStoragePath());
-}
-
-void ClientInfoManager::loadSharedDatabaseSettings(const std::string& dbId)
-{
-    mClientInfoModel->loadSharedDatabaseSettings(dbId);
+    const auto dbId = mClientInfoModel->openSharedDatabase(getNativeDataStoragePath());
+    if (!dbId)
+    {
+        notifySink(&IClientInfoNotificationSink::onClientInfoLoadFailed, ClientInfoLoadError::DbInitializationFailed);
+        return;
+    }
+    if (!mSharedDatabaseReady.exchange(true))
+    {
+        notifySink(&IClientInfoNotificationSink::onSharedDatabaseReady, *dbId);
+        mClientInfoModel->loadSharedDatabaseSettings(*dbId);
+    }
 }
 
 bool ClientInfoManager::isReady() const

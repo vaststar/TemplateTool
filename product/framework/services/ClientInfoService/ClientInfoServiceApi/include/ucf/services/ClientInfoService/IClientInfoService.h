@@ -51,8 +51,8 @@ public:
 
     // Call after registering shared database callbacks. The first successful call
     // publishes onSharedDatabaseReady and starts loading the language and theme.
-    // The return value reports whether the database is ready.
-    [[nodiscard]] virtual bool initializeAppClient() = 0;
+    // An initialization failure is reported through onClientInfoLoadFailed.
+    virtual void initializeAppClient() = 0;
 
     // True once language/theme have been populated from the DB. Late subscribers
     // should check this on registration; if true, read settings directly because

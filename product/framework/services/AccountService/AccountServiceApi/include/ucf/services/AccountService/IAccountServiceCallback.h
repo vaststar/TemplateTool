@@ -12,6 +12,8 @@ public:
     virtual void onUserSessionReady(const UserSession& session) = 0;
     virtual void onUserSessionEnded(const UserSession&) {}
     virtual void onAutoLoginEvent(AutoLoginEvent) {}
+    // A successful request publishes onUserSessionReady before onLoginFinished.
+    virtual void onLoginFinished(const std::string& /*requestId*/, LoginResult /*result*/) {}
 };
 
 } // namespace ucf::service

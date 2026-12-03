@@ -18,11 +18,13 @@
 #include <ucf/services/FeatureSettingsService/FeatureSettingsServiceCreator.h>
 #include <ucf/services/FeatureSettingsService/IFeatureSettingsService.h>
 
+#include "AccountTestLogin.h"
 #include "AccountTestStorage.h"
 
 namespace {
 
 using namespace ucf::service;
+using ucf::service::test::loginAndWait;
 
 struct Settings
 {
@@ -109,12 +111,13 @@ TEST_CASE("FeatureSettingsService reloads isolated screenshot and recording sett
     const SettingsRuntime runtime;
     const auto observer = std::make_shared<SettingsObserver>(*runtime.settings);
     runtime.settings->registerCallback(observer);
-    REQUIRE(runtime.clientInfo->initializeAppClient());
+    runtime.clientInfo->initializeAppClient();
+    REQUIRE(runtime.clientInfo->isClientInfoReady());
     CHECK(observer->readySettings.empty());
     checkSettings(readSettings(*runtime.settings), {});
 
-    const auto userA = runtime.account->createLocalProfile();
-    const auto userB = runtime.account->createLocalProfile();
+    const auto userA = runtime.account->createProfile();
+    const auto userB = runtime.account->createProfile();
     REQUIRE(userA);
     REQUIRE(userB);
 
@@ -130,7 +133,7 @@ TEST_CASE("FeatureSettingsService reloads isolated screenshot and recording sett
     CHECK_FALSE(runtime.settings->updateScreenshotSettings(settingsA.screenshot));
     CHECK_FALSE(runtime.settings->updateRecordingSettings(settingsA.recording));
 
-    REQUIRE(runtime.account->loginLocalProfile(*userA, false) == LocalLoginResult::SignedIn);
+    REQUIRE(loginAndWait(*runtime.account, *userA, false) == LoginResult::SignedIn);
     REQUIRE(observer->readySettings.size() == 1);
     checkSettings(observer->readySettings.back(), {});
     REQUIRE(runtime.settings->updateScreenshotSettings(settingsA.screenshot));
@@ -142,7 +145,7 @@ TEST_CASE("FeatureSettingsService reloads isolated screenshot and recording sett
     checkSettings(readSettings(*runtime.settings), {});
     CHECK(observer->readySettings.size() == 1);
 
-    REQUIRE(runtime.account->loginLocalProfile(*userB, false) == LocalLoginResult::SignedIn);
+    REQUIRE(loginAndWait(*runtime.account, *userB, false) == LoginResult::SignedIn);
     REQUIRE(observer->readySettings.size() == 2);
     checkSettings(observer->readySettings.back(), {});
     REQUIRE(runtime.settings->updateScreenshotSettings(settingsB.screenshot));
@@ -150,7 +153,7 @@ TEST_CASE("FeatureSettingsService reloads isolated screenshot and recording sett
     checkSettings(readSettings(*runtime.settings), settingsB);
     REQUIRE(runtime.account->logout() == LogoutResult::SignedOut);
 
-    REQUIRE(runtime.account->loginLocalProfile(*userA, false) == LocalLoginResult::SignedIn);
+    REQUIRE(loginAndWait(*runtime.account, *userA, false) == LoginResult::SignedIn);
     REQUIRE(observer->readySettings.size() == 3);
     checkSettings(observer->readySettings.back(), settingsA);
 
@@ -166,7 +169,7 @@ TEST_CASE("FeatureSettingsService reloads isolated screenshot and recording sett
     checkSettings(readSettings(*runtime.settings), settingsA);
 
     REQUIRE(runtime.account->logout() == LogoutResult::SignedOut);
-    REQUIRE(runtime.account->loginLocalProfile(*userA, false) == LocalLoginResult::SignedIn);
+    REQUIRE(loginAndWait(*runtime.account, *userA, false) == LoginResult::SignedIn);
     REQUIRE(observer->readySettings.size() == 4);
     auto persistedA = settingsA;
     persistedA.screenshot.jpegQuality = 73;
@@ -174,7 +177,7 @@ TEST_CASE("FeatureSettingsService reloads isolated screenshot and recording sett
     checkSettings(observer->readySettings.back(), persistedA);
 
     REQUIRE(runtime.account->logout() == LogoutResult::SignedOut);
-    REQUIRE(runtime.account->loginLocalProfile(*userB, false) == LocalLoginResult::SignedIn);
+    REQUIRE(loginAndWait(*runtime.account, *userB, false) == LoginResult::SignedIn);
     REQUIRE(observer->readySettings.size() == 5);
     checkSettings(observer->readySettings.back(), settingsB);
 }

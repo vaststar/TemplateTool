@@ -18,11 +18,13 @@
 #include <ucf/services/MiniAppService/IMiniAppService.h>
 #include <ucf/utilities/FilePathUtils/FilePathUtils.h>
 
+#include "AccountTestLogin.h"
 #include "AccountTestStorage.h"
 
 namespace {
 
 using namespace ucf::service;
+using ucf::service::test::loginAndWait;
 using ucf::utilities::FilePathUtils;
 namespace fs = std::filesystem;
 
@@ -80,9 +82,10 @@ TEST_CASE("MiniAppService shares packages and isolates persistent folders by acc
     const test::ScopedStorageRoot cache{temporary.path / "cache", "XDG_CACHE_HOME"};
 #endif
     const MiniAppRuntime runtime;
-    REQUIRE(runtime.client->initializeAppClient());
-    const auto accountA = runtime.account->createLocalProfile();
-    const auto accountB = runtime.account->createLocalProfile();
+    runtime.client->initializeAppClient();
+    REQUIRE(runtime.client->isClientInfoReady());
+    const auto accountA = runtime.account->createProfile();
+    const auto accountB = runtime.account->createProfile();
     REQUIRE(accountA);
     REQUIRE(accountB);
 
@@ -106,7 +109,7 @@ TEST_CASE("MiniAppService shares packages and isolates persistent folders by acc
 
     const auto observer = std::make_shared<MiniAppSessionObserver>(*runtime.miniApps);
     runtime.miniApps->registerCallback(observer);
-    REQUIRE(runtime.account->loginLocalProfile(*accountA, false) == LocalLoginResult::SignedIn);
+    REQUIRE(loginAndWait(*runtime.account, *accountA, false) == LoginResult::SignedIn);
     const auto a = runtime.miniApps->prepareLaunch(appId);
     REQUIRE(a);
     const auto sessionA = runtime.account->currentSession();
@@ -137,7 +140,7 @@ TEST_CASE("MiniAppService shares packages and isolates persistent folders by acc
     REQUIRE(runtime.account->logout() == LogoutResult::SignedOut);
     CHECK(observer->endedSessions == std::vector{a->sessionId});
     CHECK_FALSE(runtime.miniApps->prepareLaunch(appId));
-    REQUIRE(runtime.account->loginLocalProfile(*accountB, false) == LocalLoginResult::SignedIn);
+    REQUIRE(loginAndWait(*runtime.account, *accountB, false) == LoginResult::SignedIn);
     const auto b = runtime.miniApps->prepareLaunch(appId);
     REQUIRE(b);
     const auto bData = FilePathUtils::pathFromUtf8(b->webViewDataFolder);
@@ -151,7 +154,7 @@ TEST_CASE("MiniAppService shares packages and isolates persistent folders by acc
     std::ofstream(bData / "marker") << "B";
 
     REQUIRE(runtime.account->logout() == LogoutResult::SignedOut);
-    REQUIRE(runtime.account->loginLocalProfile(*accountA, false) == LocalLoginResult::SignedIn);
+    REQUIRE(loginAndWait(*runtime.account, *accountA, false) == LoginResult::SignedIn);
     const auto reopened = runtime.miniApps->prepareLaunch(appId);
     REQUIRE(reopened);
     CHECK(reopened->sessionId != a->sessionId);

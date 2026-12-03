@@ -3,7 +3,7 @@
 #include <memory>
 
 #include <QString>
-#include <QStringList>
+#include <QVariant>
 #include <QtQml/qqmlregistration.h>
 
 #include <UIViewCore/UIViewController.h>
@@ -11,6 +11,7 @@
 namespace commonHead::viewModels
 {
 enum class AccountAutoLoginEvent;
+enum class AccountLoginResult;
 class IAccountViewModel;
 }
 
@@ -24,8 +25,8 @@ class OnboardingController : public UIViewController
     Q_OBJECT
     QML_ELEMENT
     Q_PROPERTY(bool loginRequired READ loginRequired NOTIFY loginStageChanged)
-    Q_PROPERTY(bool autoLoginStarted READ autoLoginStarted NOTIFY loginStageChanged)
-    Q_PROPERTY(QStringList profileIds READ profileIds NOTIFY profileIdsChanged)
+    Q_PROPERTY(bool signInStarted READ signInStarted NOTIFY loginStageChanged)
+    Q_PROPERTY(QVariantList profiles READ profiles NOTIFY profilesChanged)
     Q_PROPERTY(QString preferredProfileId READ preferredProfileId NOTIFY preferredProfileIdChanged)
     Q_PROPERTY(QString message READ message NOTIFY messageChanged)
 
@@ -34,17 +35,18 @@ public:
     ~OnboardingController() override;
 
     bool loginRequired() const;
-    bool autoLoginStarted() const;
-    QStringList profileIds() const;
+    bool signInStarted() const;
+    QVariantList profiles() const;
     QString preferredProfileId() const;
     QString message() const;
 
-    Q_INVOKABLE void createLocalProfile();
+    Q_INVOKABLE void createLocalProfile(const QString& displayName);
+    Q_INVOKABLE void clearMessage();
     Q_INVOKABLE void login(const QString& profileId, bool remember);
 
 signals:
     void loginStageChanged();
-    void profileIdsChanged();
+    void profilesChanged();
     void preferredProfileIdChanged();
     void messageChanged();
     void loginFormReset();
@@ -59,6 +61,7 @@ private:
     enum class LoginStage { Checking, SigningIn, Manual };
 
     void onAutoLoginEvent(commonHead::viewModels::AccountAutoLoginEvent event);
+    void onLoginFinished(const QString& requestId, commonHead::viewModels::AccountLoginResult result);
     void setLoginStage(LoginStage stage);
     void setMessage(const QString& message);
     void showLoginForm();
@@ -68,8 +71,10 @@ private:
     std::shared_ptr<commonHead::viewModels::IAccountViewModel> mAccountViewModel;
     std::shared_ptr<UIViewModelSignalBridge::AccountViewModelEmitter> mAccountViewModelEmitter;
     LoginStage mLoginStage = LoginStage::Checking;
-    QStringList mProfileIds;
+    QVariantList mProfiles;
     QString mPreferredProfileId;
+    QString mPendingProfileId;
+    QString mPendingLoginRequestId;
     QString mMessage;
     bool mAwaitingAutoLogin = false;
     bool mSignedIn = false;

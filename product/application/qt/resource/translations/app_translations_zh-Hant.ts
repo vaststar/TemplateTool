@@ -1791,17 +1791,17 @@ Double-click a rule to view details.</source>
 <context>
     <name>OnboardingController</name>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="137"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="141"/>
         <source>Automatic sign-in failed. Sign in to continue.</source>
         <translation>自動登入失敗，請手動登入。</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="209"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="234"/>
         <source>Could not create a local profile.</source>
         <translation>無法新增本機帳號。</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="228"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="274"/>
         <source>Could not sign in. Try again.</source>
         <translation>登入失敗，請重試。</translation>
     </message>
@@ -1809,40 +1809,51 @@ Double-click a rule to view details.</source>
 <context>
     <name>OnboardingView</name>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="13"/>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="106"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="14"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="151"/>
         <source>Sign in</source>
         <translation>登入</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="49"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="58"/>
         <source>Signing in…</source>
         <translation>正在嘗試自動登入…</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="49"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="58"/>
         <source>Checking sign-in status…</source>
         <translation>正在檢查登入狀態…</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="62"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="71"/>
         <source>Local profile</source>
         <translation>本機帳號</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="62"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="71"/>
         <source>Create a local profile to continue.</source>
         <translation>請先新增本機帳號。</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="78"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="90"/>
         <source>Remember this profile</source>
         <translation>記住帳號</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="97"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="119"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="143"/>
         <source>Create profile</source>
         <translation>新增帳號</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="101"/>
+        <source>Display name (optional)</source>
+        <translation>顯示名稱（選填）</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="132"/>
+        <source>Cancel</source>
+        <translation>取消</translation>
     </message>
 </context>
 <context>

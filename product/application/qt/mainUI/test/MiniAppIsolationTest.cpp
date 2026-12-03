@@ -12,6 +12,7 @@
 #include <QUrl>
 #include <QUrlQuery>
 #include <QUuid>
+#include <QVariant>
 #include <QWidget>
 
 #include <appVersion.h>
@@ -20,6 +21,7 @@
 #include <ucf/utilities/FilePathUtils/FilePathUtils.h>
 #include <ucf/utilities/SystemUtils/SystemUtils.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -279,10 +281,15 @@ QQuickWindow& signIn(const QString& profile)
     require(onboarding, "Cannot find Onboarding");
     auto* controller = onboarding->property("controller").value<QObject*>();
     require(controller, "Cannot find the login controller");
-    const auto index = controller->property("profileIds").toStringList().indexOf(profile);
+    const auto profiles = controller->property("profiles").toList();
+    const auto selected = std::ranges::find_if(profiles, [&profile](const QVariant& row) {
+        return row.toMap().value(QStringLiteral("userId")).toString() == profile;
+    });
     auto* picker = namedItem(*onboarding, QStringLiteral("localProfilePicker"));
-    require(index >= 0 && picker, "Test profile cannot be selected");
-    picker->setProperty("currentIndex", index);
+    require(selected != profiles.end() && picker, "Test profile cannot be selected");
+    require(picker->setProperty("currentIndex", static_cast<int>(selected - profiles.begin()))
+                && picker->property("currentValue").toString() == profile,
+            "Login selector did not select the requested account ID");
     click(namedItem(*onboarding, QStringLiteral("localLoginButton")));
     require(QTest::qWaitFor([] { return visibleWindow(u"MainWindow") && !visibleWindow(u"OnboardingWindow"); }, 8'000),
             "Manual login did not reach MainWindow");

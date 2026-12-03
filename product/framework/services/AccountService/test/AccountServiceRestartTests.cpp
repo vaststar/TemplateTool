@@ -2,6 +2,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <filesystem>
 #include <memory>
 #include <mutex>
@@ -25,6 +26,7 @@
 #include <ucf/utilities/FilePathUtils/FilePathUtils.h>
 
 #include "AccountTestAutoLogin.h"
+#include "AccountTestLogin.h"
 #include "AccountTestStorage.h"
 
 namespace {
@@ -33,7 +35,9 @@ using namespace ucf::service;
 using db::schema::LocalProfileTable;
 using db::schema::RememberedAccountTable;
 using db::schema::UserContactTable;
+using ucf::service::test::AutoLoginEvents;
 using ucf::service::test::checkAutoLoginEvents;
+using ucf::service::test::loginAndWait;
 using ucf::service::test::ScopedStorageRoot;
 using ucf::service::test::TemporaryDirectory;
 
@@ -142,10 +146,11 @@ TEST_CASE("AccountService restores a remembered local profile after reopening SQ
     std::string otherUserId;
     {
         const AccountRuntime first;
-        CHECK_FALSE(first.account->createLocalProfile());
-        REQUIRE(first.clientInfo->initializeAppClient());
-        const auto profile = first.account->createLocalProfile();
-        const auto otherProfile = first.account->createLocalProfile();
+        CHECK_FALSE(first.account->createProfile());
+        first.clientInfo->initializeAppClient();
+        REQUIRE(first.clientInfo->isClientInfoReady());
+        const auto profile = first.account->createProfile();
+        const auto otherProfile = first.account->createProfile();
         REQUIRE(profile);
         REQUIRE(otherProfile);
         REQUIRE(*profile != *otherProfile);
@@ -154,9 +159,9 @@ TEST_CASE("AccountService restores a remembered local profile after reopening SQ
         const auto appDataRoot = ucf::utilities::FilePathUtils::pathFromUtf8(first.clientInfo->getAppDataStoragePath());
         const auto userDbPath = appDataRoot / "users" / *profile / "user.db";
         CHECK_FALSE(std::filesystem::exists(userDbPath));
-        CHECK(first.account->loginLocalProfile("00000000-0000-4000-8000-000000000000", true) == LocalLoginResult::Failed);
-        REQUIRE(first.account->loginLocalProfile(*profile, remember) == LocalLoginResult::SignedIn);
-        CHECK(first.account->loginLocalProfile(otherUserId, true) == LocalLoginResult::Failed);
+        CHECK(loginAndWait(*first.account, "00000000-0000-4000-8000-000000000000", true) == LoginResult::Failed);
+        REQUIRE(loginAndWait(*first.account, *profile, remember) == LoginResult::SignedIn);
+        CHECK(loginAndWait(*first.account, otherUserId, true) == LoginResult::Failed);
         firstSession = first.account->currentSession();
         REQUIRE(firstSession);
         CHECK(firstSession->userId == *profile);
@@ -180,8 +185,9 @@ TEST_CASE("AccountService restores a remembered local profile after reopening SQ
 
     const AccountRuntime restarted;
     CHECK_FALSE(restarted.account->currentSession());
-    REQUIRE(restarted.clientInfo->initializeAppClient());
-    REQUIRE(restarted.clientInfo->initializeAppClient());
+    restarted.clientInfo->initializeAppClient();
+    restarted.clientInfo->initializeAppClient();
+    REQUIRE(restarted.clientInfo->isClientInfoReady());
     CHECK_FALSE(restarted.account->currentSession());
     CHECK_FALSE(restarted.warehouse->isDatabaseReady(firstSession->dbId));
     if (!remember)
@@ -190,8 +196,24 @@ TEST_CASE("AccountService restores a remembered local profile after reopening SQ
     }
     else
     {
-        const auto expected = changeCandidate ? AutoLoginEvent::Failed : AutoLoginEvent::SignedIn;
-        checkAutoLoginEvents(*restarted.account, {AutoLoginEvent::Started, expected});
+        const auto readyBeforeResult = std::make_shared<std::atomic_bool>(false);
+        const auto events = std::make_shared<AutoLoginEvents>(
+            [account = restarted.account, observer = restarted.observer, readyBeforeResult](AutoLoginEvent event) {
+                if (event == AutoLoginEvent::SignedIn)
+                {
+                    const auto current = account->currentSession();
+                    const auto published = observer->sessions();
+                    readyBeforeResult->store(current && published.size() == 1
+                        && published.front().sessionId == current->sessionId && observer->databaseStateCorrect());
+                }
+            });
+        restarted.account->registerCallback(events);
+        restarted.account->tryAutoLogin();
+        const std::vector expected{AutoLoginEvent::Started,
+            changeCandidate ? AutoLoginEvent::Failed : AutoLoginEvent::SignedIn};
+        REQUIRE(events->wait() == expected);
+        restarted.account->unRegisterCallback(events);
+        CHECK(readyBeforeResult->load() == !changeCandidate);
     }
     CHECK_FALSE(restarted.warehouse->isDatabaseReady("user:" + otherUserId));
     const auto restored = restarted.account->currentSession();
@@ -200,6 +222,15 @@ TEST_CASE("AccountService restores a remembered local profile after reopening SQ
         CHECK_FALSE(restored);
         CHECK_FALSE(restarted.warehouse->isDatabaseReady(firstSession->dbId));
         CHECK(restarted.observer->sessions().empty());
+        if (changeCandidate)
+        {
+            REQUIRE(loginAndWait(*restarted.account, otherUserId, false) == LoginResult::SignedIn);
+            const auto manual = restarted.account->currentSession();
+            REQUIRE(manual);
+            CHECK(manual->userId == otherUserId);
+            REQUIRE(restarted.observer->sessions().size() == 1);
+            CHECK(restarted.observer->sessions().front().sessionId == manual->sessionId);
+        }
         return;
     }
 
@@ -230,7 +261,8 @@ TEST_CASE("AccountService reports no remembered account for an empty or failed S
     const TemporaryDirectory directory;
     const ScopedStorageRoot storageRoot{directory.path};
     const AccountRuntime runtime;
-    REQUIRE(runtime.clientInfo->initializeAppClient());
+    runtime.clientInfo->initializeAppClient();
+    REQUIRE(runtime.clientInfo->isClientInfoReady());
 
     if (omitRememberedTable)
     {
@@ -254,9 +286,10 @@ TEST_CASE("AccountService retries a busy logout, keeps profiles separate and ret
     std::optional<UserSession> original;
     {
         const AccountRuntime first;
-        REQUIRE(first.clientInfo->initializeAppClient());
-        const auto profile = first.account->createLocalProfile();
-        const auto otherProfile = first.account->createLocalProfile();
+        first.clientInfo->initializeAppClient();
+        REQUIRE(first.clientInfo->isClientInfoReady());
+        const auto profile = first.account->createProfile();
+        const auto otherProfile = first.account->createProfile();
         REQUIRE(profile);
         REQUIRE(otherProfile);
         REQUIRE(*profile != *otherProfile);
@@ -264,7 +297,7 @@ TEST_CASE("AccountService retries a busy logout, keeps profiles separate and ret
         const auto reentrantObserver = std::make_shared<LogoutDuringNotification>(*first.account);
         first.account->registerCallback(reentrantObserver);
 
-        REQUIRE(first.account->loginLocalProfile(*profile, true) == LocalLoginResult::SignedIn);
+        REQUIRE(loginAndWait(*first.account, *profile, true) == LoginResult::SignedIn);
         CHECK(reentrantObserver->duringReady == LogoutResult::Busy);
         original = first.account->currentSession();
         REQUIRE(original);
@@ -302,7 +335,7 @@ TEST_CASE("AccountService retries a busy logout, keeps profiles separate and ret
         CHECK_FALSE(first.warehouse->isDatabaseReady(otherDbId));
         REQUIRE(first.observer->sessions().size() == 1);
 
-        REQUIRE(first.account->loginLocalProfile(*otherProfile, false) == LocalLoginResult::SignedIn);
+        REQUIRE(loginAndWait(*first.account, *otherProfile, false) == LoginResult::SignedIn);
         const auto otherSession = first.account->currentSession();
         REQUIRE(otherSession);
         CHECK(otherSession->userId == *otherProfile);
@@ -314,13 +347,14 @@ TEST_CASE("AccountService retries a busy logout, keeps profiles separate and ret
     }
 
     const AccountRuntime restarted;
-    REQUIRE(restarted.clientInfo->initializeAppClient());
+    restarted.clientInfo->initializeAppClient();
+    REQUIRE(restarted.clientInfo->isClientInfoReady());
     checkAutoLoginEvents(*restarted.account, {AutoLoginEvent::NoRememberedAccount});
     CHECK_FALSE(restarted.account->currentSession());
     CHECK(restarted.observer->sessions().empty());
     CHECK_FALSE(restarted.warehouse->isDatabaseReady(original->dbId));
 
-    REQUIRE(restarted.account->loginLocalProfile(original->userId, false) == LocalLoginResult::SignedIn);
+    REQUIRE(loginAndWait(*restarted.account, original->userId, false) == LoginResult::SignedIn);
     const auto reopened = restarted.account->currentSession();
     REQUIRE(reopened);
     CHECK(restarted.observer->databaseStateCorrect());
@@ -336,41 +370,89 @@ TEST_CASE("AccountService retries a busy logout, keeps profiles separate and ret
     CHECK(contactName == "Local contact");
 }
 
-TEST_CASE("AccountService lists local profiles across a SQLite restart",
-          "[AccountService][Integration][Restart][LocalProfiles]")
+TEST_CASE("AccountService preserves legacy accounts and reads profile details across a SQLite restart",
+          "[AccountService][Integration][Restart][Profiles]")
 {
     const TemporaryDirectory directory;
     const ScopedStorageRoot storageRoot{directory.path};
-    std::vector<std::string> expected;
+    const AccountInfo legacy{"ffffffff-ffff-4fff-bfff-ffffffffffff", std::nullopt, std::nullopt, std::nullopt};
+    const std::string missingId = "00000000-0000-4000-8000-000000000002";
+    {
+        const AccountRuntime seed;
+        const auto appDataRoot = ucf::utilities::FilePathUtils::pathFromUtf8(seed.clientInfo->getAppDataStoragePath());
+        const auto legacyFile = ucf::utilities::FilePathUtils::utf8FromPath(appDataRoot / "shared" / "shared_database.db");
+        const model::DBTableModel legacyProfileTable(LocalProfileTable::TableName, {
+            {LocalProfileTable::UserIdField, "TEXT PRIMARY KEY NOT NULL"},
+            {LocalProfileTable::AutoLoginAllowedField, "INTEGER NOT NULL DEFAULT 0"},
+        });
+        REQUIRE(seed.warehouse->initializeDB(model::SqliteDBConfig("shared", legacyFile),
+                    {legacyProfileTable, RememberedAccountTable{}}) == InitializeDBResult::Created);
+        REQUIRE(seed.warehouse->insertIntoDatabase("shared", LocalProfileTable::TableName,
+                    {LocalProfileTable::UserIdField, LocalProfileTable::AutoLoginAllowedField},
+                    {{legacy.userId, 1}}));
+        REQUIRE(seed.warehouse->insertIntoDatabase("shared", RememberedAccountTable::TableName,
+                    {RememberedAccountTable::SlotField, RememberedAccountTable::UserIdField,
+                     RememberedAccountTable::AutoLoginEnabledField},
+                    {{RememberedAccountTable::LastUsedSlot, legacy.userId, 1}}));
+    }
+
+    const std::string displayName = "Same name";
+    std::vector<AccountInfo> expected;
     {
         const AccountRuntime first;
-        CHECK(first.account->listLocalProfiles().empty());
-        REQUIRE(first.clientInfo->initializeAppClient());
-        CHECK(first.account->listLocalProfiles().empty());
+        CHECK(first.account->listAccounts().empty());
+        first.clientInfo->initializeAppClient();
+        REQUIRE(first.clientInfo->isClientInfoReady());
+        CHECK(first.account->listAccounts() == std::vector{legacy});
+        CHECK(first.account->getAccount(legacy.userId) == std::optional{legacy});
+        CHECK_FALSE(first.account->getAccount(missingId));
 
-        const auto firstProfile = first.account->createLocalProfile();
-        const auto secondProfile = first.account->createLocalProfile();
-        REQUIRE(firstProfile);
-        REQUIRE(secondProfile);
-        REQUIRE(*firstProfile != *secondProfile);
-        expected = {*firstProfile, *secondProfile};
-        std::ranges::sort(expected);
-        CHECK(first.account->listLocalProfiles() == expected);
+        const auto firstId = first.account->createProfile(displayName);
+        const auto secondId = first.account->createProfile(displayName);
+        REQUIRE(firstId);
+        REQUIRE(secondId);
+        REQUIRE(*firstId != *secondId);
+
+        const AccountInfo firstProfile{*firstId, displayName, "profile-user", "profile@example.test"};
+        const AccountInfo secondProfile{*secondId, displayName, std::nullopt, std::nullopt};
+        REQUIRE(first.warehouse->updateInDatabase("shared", LocalProfileTable::TableName,
+                    {LocalProfileTable::UsernameField, LocalProfileTable::EmailField},
+                    {*firstProfile.username, *firstProfile.email},
+                    {{LocalProfileTable::UserIdField, *firstId, model::DBOperatorType::Equal}}) == 1);
+        CHECK(first.account->getAccount(*firstId) == std::optional{firstProfile});
+        CHECK(first.account->getAccount(*secondId) == std::optional{secondProfile});
+
+        expected = {legacy, firstProfile, secondProfile};
+        std::ranges::sort(expected, {}, &AccountInfo::userId);
+        CHECK(first.account->listAccounts() == expected);
     }
 
     const AccountRuntime restarted;
-    REQUIRE(restarted.clientInfo->initializeAppClient());
+    restarted.clientInfo->initializeAppClient();
+    REQUIRE(restarted.clientInfo->isClientInfoReady());
     CHECK_FALSE(restarted.account->currentSession());
-    CHECK(restarted.account->listLocalProfiles() == expected);
+    CHECK(restarted.account->listAccounts() == expected);
+    for (const auto& profile : expected)
+    {
+        CHECK(restarted.account->getAccount(profile.userId) == std::optional{profile});
+    }
+    checkAutoLoginEvents(*restarted.account, {AutoLoginEvent::Started, AutoLoginEvent::SignedIn});
+    const auto restored = restarted.account->currentSession();
+    REQUIRE(restored);
+    CHECK(restored->userId == legacy.userId);
 }
 
-TEST_CASE("AccountService returns an empty list when the SQLite profile query fails",
-          "[AccountService][Integration][LocalProfiles]")
+TEST_CASE("AccountService returns empty results for a missing profile or SQLite query failure",
+          "[AccountService][Integration][Profiles]")
 {
     const TemporaryDirectory directory;
     const ScopedStorageRoot storageRoot{directory.path};
     const AccountRuntime runtime;
-    REQUIRE(runtime.clientInfo->initializeAppClient());
+    runtime.clientInfo->initializeAppClient();
+    REQUIRE(runtime.clientInfo->isClientInfoReady());
+    const std::string missingId = "00000000-0000-4000-8000-000000000001";
+    CHECK(runtime.account->listAccounts().empty());
+    CHECK_FALSE(runtime.account->getAccount(missingId));
     REQUIRE(runtime.warehouse->closeDB("shared") == DbCloseResult::Closed);
 
     // Keep the shared ID open but omit the table so SQLite rejects the profile SELECT.
@@ -378,5 +460,6 @@ TEST_CASE("AccountService returns an empty list when the SQLite profile query fa
     REQUIRE(runtime.warehouse->initializeDB(model::SqliteDBConfig("shared", otherFile), {})
             == InitializeDBResult::Created);
     REQUIRE(runtime.warehouse->isDatabaseReady("shared"));
-    CHECK(runtime.account->listLocalProfiles().empty());
+    CHECK(runtime.account->listAccounts().empty());
+    CHECK_FALSE(runtime.account->getAccount(missingId));
 }

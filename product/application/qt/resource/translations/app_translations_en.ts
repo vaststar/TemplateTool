@@ -1788,17 +1788,17 @@ Double-click a rule to view details.</translation>
 <context>
     <name>OnboardingController</name>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="137"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="141"/>
         <source>Automatic sign-in failed. Sign in to continue.</source>
         <translation>Automatic sign-in failed. Sign in to continue.</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="209"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="234"/>
         <source>Could not create a local profile.</source>
         <translation>Could not create a local profile.</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="228"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="274"/>
         <source>Could not sign in. Try again.</source>
         <translation>Could not sign in. Try again.</translation>
     </message>
@@ -1806,40 +1806,51 @@ Double-click a rule to view details.</translation>
 <context>
     <name>OnboardingView</name>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="13"/>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="106"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="14"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="151"/>
         <source>Sign in</source>
         <translation>Sign in</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="49"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="58"/>
         <source>Signing in…</source>
         <translation>Signing in…</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="49"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="58"/>
         <source>Checking sign-in status…</source>
         <translation>Checking sign-in status…</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="62"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="71"/>
         <source>Local profile</source>
         <translation>Local profile</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="62"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="71"/>
         <source>Create a local profile to continue.</source>
         <translation>Create a local profile to continue.</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="78"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="90"/>
         <source>Remember this profile</source>
         <translation>Remember this profile</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="97"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="119"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="143"/>
         <source>Create profile</source>
         <translation>Create profile</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="101"/>
+        <source>Display name (optional)</source>
+        <translation>Display name (optional)</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="132"/>
+        <source>Cancel</source>
+        <translation>Cancel</translation>
     </message>
 </context>
 <context>

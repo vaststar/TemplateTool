@@ -9,6 +9,7 @@ UTDialog {
     objectName: "OnboardingWindow"
 
     property OnboardingController controller: OnboardingController {}
+    property bool creatingProfile: false
 
     title: qsTr("Sign in")
     visible: false
@@ -20,8 +21,13 @@ UTDialog {
     minimumHeight: Math.max(126, form.implicitHeight + 48)
     height: minimumHeight
 
+    function closeProfileEditor() {
+        creatingProfile = false
+        profileDisplayName.clear()
+    }
+
     function selectPreferredProfile() {
-        const index = profilePicker.find(root.controller.preferredProfileId)
+        const index = profilePicker.indexOfValue(root.controller.preferredProfileId)
         if (index >= 0)
             profilePicker.currentIndex = index
     }
@@ -30,11 +36,14 @@ UTDialog {
         target: root.controller
 
         function onPreferredProfileIdChanged() {
-            if (root.controller.preferredProfileId.length > 0)
+            if (root.controller.preferredProfileId.length > 0) {
+                root.closeProfileEditor()
                 Qt.callLater(root.selectPreferredProfile)
+            }
         }
 
         function onLoginFormReset() {
+            root.closeProfileEditor()
             profilePicker.currentIndex = profilePicker.count > 0 ? 0 : -1
             rememberProfile.checked = false
         }
@@ -46,7 +55,7 @@ UTDialog {
     UTText {
         anchors.centerIn: parent
         visible: !root.controller.loginRequired
-        text: root.controller.autoLoginStarted ? qsTr("Signing in…") : qsTr("Checking sign-in status…")
+        text: root.controller.signInStarted ? qsTr("Signing in…") : qsTr("Checking sign-in status…")
     }
 
     ColumnLayout {
@@ -69,7 +78,10 @@ UTDialog {
             Accessible.name: profileLabel.text
             Layout.fillWidth: true
             visible: count > 0
-            model: root.controller.profileIds
+            enabled: !root.creatingProfile
+            model: root.controller.profiles
+            textRole: "label"
+            valueRole: "userId"
         }
 
         UTCheckBox {
@@ -77,7 +89,17 @@ UTDialog {
             objectName: "rememberLocalProfileCheckBox"
             text: qsTr("Remember this profile")
             checked: false
-            enabled: profilePicker.currentIndex >= 0
+            enabled: !root.creatingProfile && profilePicker.currentIndex >= 0
+        }
+
+        UTTextField {
+            id: profileDisplayName
+            objectName: "profileDisplayNameField"
+            Accessible.name: placeholderText
+            Layout.fillWidth: true
+            visible: root.creatingProfile
+            placeholderText: qsTr("Display name (optional)")
+            onAccepted: root.controller.createLocalProfile(text)
         }
 
         UTText {
@@ -96,17 +118,41 @@ UTDialog {
                 objectName: "createLocalProfileButton"
                 text: qsTr("Create profile")
                 appearance: UTButton.Secondary
-                focus: !signIn.enabled
-                onClicked: root.controller.createLocalProfile()
+                visible: !root.creatingProfile
+                focus: visible && !signIn.enabled
+                onClicked: {
+                    root.controller.clearMessage()
+                    root.creatingProfile = true
+                    profileDisplayName.forceActiveFocus()
+                }
+            }
+
+            UTButton {
+                objectName: "cancelCreateProfileButton"
+                text: qsTr("Cancel")
+                appearance: UTButton.Secondary
+                visible: root.creatingProfile
+                onClicked: {
+                    root.closeProfileEditor()
+                    root.controller.clearMessage()
+                }
+            }
+
+            UTButton {
+                objectName: "confirmCreateProfileButton"
+                text: qsTr("Create profile")
+                visible: root.creatingProfile
+                onClicked: root.controller.createLocalProfile(profileDisplayName.text)
             }
 
             UTButton {
                 id: signIn
                 objectName: "localLoginButton"
                 text: qsTr("Sign in")
+                visible: !root.creatingProfile
                 enabled: profilePicker.currentIndex >= 0
-                focus: enabled
-                onClicked: root.controller.login(profilePicker.currentText, rememberProfile.checked)
+                focus: visible && enabled
+                onClicked: root.controller.login(profilePicker.currentValue, rememberProfile.checked)
             }
         }
     }

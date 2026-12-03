@@ -9,6 +9,16 @@
 
 namespace commonHead::viewModels {
 
+struct AccountInfo
+{
+    std::string userId;
+    std::optional<std::string> displayName;
+    std::optional<std::string> username;
+    std::optional<std::string> email;
+
+    bool operator==(const AccountInfo&) const = default;
+};
+
 enum class AccountLoginResult
 {
     Failed,
@@ -46,6 +56,9 @@ public:
 
     // May arrive on a worker or inline with tryAutoLogin().
     virtual void onAutoLoginEvent(AccountAutoLoginEvent /*event*/) {}
+
+    // May arrive on a worker or inline with login().
+    virtual void onLoginFinished(const std::string& /*requestId*/, AccountLoginResult /*result*/) {}
 };
 
 class IAccountViewModel
@@ -56,14 +69,17 @@ public:
     using IViewModel::IViewModel;
     ~IAccountViewModel() override = default;
 
-    // Returns the available local profile IDs, or an empty list.
-    [[nodiscard]] virtual std::vector<std::string> listLocalProfiles() const = 0;
-    [[nodiscard]] virtual std::optional<std::string> createLocalProfile() = 0;
+    // Returns the known accounts, or an empty list.
+    [[nodiscard]] virtual std::vector<AccountInfo> listAccounts() const = 0;
+    [[nodiscard]] virtual std::optional<AccountInfo> getAccount(const std::string& userId) const = 0;
+    [[nodiscard]] virtual std::optional<std::string> createProfile(
+        const std::optional<std::string>& displayName = std::nullopt) = 0;
     // Register a callback before trying auto-login to receive its events.
     virtual void tryAutoLogin() = 0;
-    [[nodiscard]] virtual AccountLoginResult loginLocalProfile(const std::string& profileId, bool remember) = 0;
+    // Register a callback before requesting sign-in. The result carries the caller's request ID.
+    virtual void login(const std::string& userId, bool remember, const std::string& requestId) = 0;
     [[nodiscard]] virtual AccountLogoutResult logout() = 0;
-    // The active profile ID, if there is a current session.
+    // The active user ID, if there is a current session.
     [[nodiscard]] virtual std::optional<std::string> currentAccount() const = 0;
 };
 

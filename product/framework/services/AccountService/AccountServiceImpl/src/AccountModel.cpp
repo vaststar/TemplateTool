@@ -21,15 +21,20 @@ bool AccountModel::bindSharedDatabase(const std::string& dbId)
     return mAccountDBAccess->bindSharedDatabase(dbId);
 }
 
-std::vector<std::string> AccountModel::listLocalProfiles() const
+std::vector<AccountInfo> AccountModel::listAccounts() const
 {
-    return mAccountDBAccess->listLocalProfiles();
+    return mAccountDBAccess->listAccounts();
 }
 
-std::optional<std::string> AccountModel::createLocalProfile() const
+std::optional<AccountInfo> AccountModel::getAccount(const std::string& userId) const
+{
+    return mAccountDBAccess->getAccount(userId);
+}
+
+std::optional<std::string> AccountModel::createProfile(const std::optional<std::string>& displayName) const
 {
     auto userId = utilities::UUIDUtils::generateUUID();
-    if (!mAccountDBAccess->insertLocalProfile(userId))
+    if (!mAccountDBAccess->insertProfile(userId, displayName))
     {
         return std::nullopt;
     }
@@ -51,17 +56,9 @@ bool AccountModel::saveRememberedAccount(const std::string& userId, bool remembe
     return mAccountDBAccess->saveRememberedAccount(userId, remember);
 }
 
-std::optional<UserSession> AccountModel::prepareSession(const std::string& userId) const
+std::optional<std::string> AccountModel::prepareProfileData(const std::string& userId) const
 {
-    UserSession session{userId, utilities::UUIDUtils::generateUUID(), {}};
-    auto dbId = mAccountDBAccess->openUserDatabase(userId);
-    if (!dbId)
-    {
-        return std::nullopt;
-    }
-
-    session.dbId = std::move(*dbId);
-    return session;
+    return mAccountDBAccess->openUserDatabase(userId);
 }
 
 AccountModel::ProfileReleaseResult AccountModel::releaseProfileData(const std::string& userId) const
@@ -79,33 +76,24 @@ AccountModel::ProfileReleaseResult AccountModel::releaseProfileData(const std::s
     return ProfileReleaseResult::Failed;
 }
 
-bool AccountModel::tryBeginSessionTransition()
+void AccountModel::storeSession(const UserSession& session)
 {
-    std::scoped_lock lock(mSessionMutex);
-    if (mSessionInProgress)
+    mSessionsByUserId.insert_or_assign(session.userId, session);
+}
+
+std::optional<UserSession> AccountModel::sessionForUser(const std::string& userId) const
+{
+    const auto session = mSessionsByUserId.find(userId);
+    if (session == mSessionsByUserId.end())
     {
-        return false;
+        return std::nullopt;
     }
-    mSessionInProgress = true;
-    return true;
+    return session->second;
 }
 
-void AccountModel::endSessionTransition()
+void AccountModel::removeSession(const std::string& userId)
 {
-    std::scoped_lock lock(mSessionMutex);
-    mSessionInProgress = false;
-}
-
-void AccountModel::setCurrentSession(std::optional<UserSession> session)
-{
-    std::scoped_lock lock(mSessionMutex);
-    mCurrentSession = std::move(session);
-}
-
-std::optional<UserSession> AccountModel::currentSession() const
-{
-    std::scoped_lock lock(mSessionMutex);
-    return mCurrentSession;
+    mSessionsByUserId.erase(userId);
 }
 
 } // namespace ucf::service

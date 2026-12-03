@@ -24,11 +24,13 @@
 #include <ucf/services/DataWarehouseService/IDataWarehouseService.h>
 #include <ucf/utilities/NotificationHelper/NotificationHelper.h>
 
+#include "AccountTestLogin.h"
 #include "AccountTestStorage.h"
 
 namespace {
 
 using namespace ucf::service;
+using ucf::service::test::loginAndWait;
 
 class TestCamera final : public model::ICameraEntry
 {
@@ -83,14 +85,18 @@ public:
     }
 
     std::string getServiceName() const override { return "TestAccountSessions"; }
-    std::vector<std::string> listLocalProfiles() const override { return {}; }
-    std::optional<std::string> createLocalProfile() override { return std::nullopt; }
+    std::vector<AccountInfo> listAccounts() const override { return {}; }
+    std::optional<AccountInfo> getAccount(const std::string&) const override { return std::nullopt; }
+    std::optional<std::string> createProfile(const std::optional<std::string>&) override { return std::nullopt; }
     void tryAutoLogin() override
     {
         fireNotification(&IAccountServiceCallback::onAutoLoginEvent,
             mSession ? AutoLoginEvent::AlreadySignedIn : AutoLoginEvent::NoRememberedAccount);
     }
-    LocalLoginResult loginLocalProfile(const std::string&, bool) override { return LocalLoginResult::Failed; }
+    void login(const std::string&, bool, const std::string& requestId) override
+    {
+        fireNotification(&IAccountServiceCallback::onLoginFinished, requestId, LoginResult::Failed);
+    }
     std::optional<UserSession> currentSession() const override { return mSession; }
 
     LogoutResult logout() override
@@ -157,13 +163,14 @@ TEST_CASE("CameraDirectoryService reloads isolated SQLite directories on login",
     const CameraRuntime runtime;
     const auto observer = std::make_shared<DirectoryObserver>();
     runtime.directory->registerCallback(observer);
-    REQUIRE(runtime.clientInfo->initializeAppClient());
+    runtime.clientInfo->initializeAppClient();
+    REQUIRE(runtime.clientInfo->isClientInfoReady());
     runtime.directory->loadCameraDirectory();
     CHECK_FALSE(runtime.directory->isCameraDirectoryReady());
     CHECK(observer->events.empty());
 
-    const auto userA = runtime.account->createLocalProfile();
-    const auto userB = runtime.account->createLocalProfile();
+    const auto userA = runtime.account->createProfile();
+    const auto userB = runtime.account->createProfile();
     REQUIRE(userA);
     REQUIRE(userB);
 
@@ -172,7 +179,7 @@ TEST_CASE("CameraDirectoryService reloads isolated SQLite directories on login",
     const media::NetworkCameraSource sourceB{"rtsp://camera-b.invalid/live", "tcp", 2100, 3200};
     const auto cameraB = std::make_shared<TestCamera>(cameraId, "Camera B", sourceB);
 
-    REQUIRE(runtime.account->loginLocalProfile(*userA, false) == LocalLoginResult::SignedIn);
+    REQUIRE(loginAndWait(*runtime.account, *userA, false) == LoginResult::SignedIn);
     REQUIRE(runtime.directory->isCameraDirectoryReady());
     runtime.directory->addCameras({cameraA});
     const auto sessionA = runtime.account->currentSession();
@@ -194,7 +201,7 @@ TEST_CASE("CameraDirectoryService reloads isolated SQLite directories on login",
     CHECK(runtime.directory->getCameras().empty());
     CHECK(observer->addedCount == 1);
 
-    REQUIRE(runtime.account->loginLocalProfile(*userB, false) == LocalLoginResult::SignedIn);
+    REQUIRE(loginAndWait(*runtime.account, *userB, false) == LoginResult::SignedIn);
     REQUIRE(runtime.directory->isCameraDirectoryReady());
     CHECK(runtime.directory->getCameras().empty());
     runtime.directory->addCameras({cameraB});
@@ -210,7 +217,7 @@ TEST_CASE("CameraDirectoryService reloads isolated SQLite directories on login",
     CHECK_FALSE(runtime.directory->getCamera(diskOnlyId));
 
     REQUIRE(runtime.account->logout() == LogoutResult::SignedOut);
-    REQUIRE(runtime.account->loginLocalProfile(*userA, false) == LocalLoginResult::SignedIn);
+    REQUIRE(loginAndWait(*runtime.account, *userA, false) == LoginResult::SignedIn);
     REQUIRE(runtime.directory->isCameraDirectoryReady());
     const auto savedA = runtime.directory->getCamera(cameraId);
     REQUIRE(savedA);

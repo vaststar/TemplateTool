@@ -69,10 +69,7 @@ void AppUIViewModel::init()
 
     APP_UI_VIEW_MODEL_LOG_DEBUG(
         "AppUIViewModel::init: requesting ClientInfoService initialization");
-    if (!clientInfoService->initializeAppClient())
-    {
-        publishInitializationFailure("Shared database initialization failed");
-    }
+    clientInfoService->initializeAppClient();
 }
 
 void AppUIViewModel::onClientInfoReady()
@@ -97,7 +94,7 @@ void AppUIViewModel::onClientInfoLoadFailed(ucf::service::ClientInfoLoadError er
         publishInitializationFailure("Client settings database query failed");
         break;
     case ClientInfoLoadError::DbInitializationFailed:
-        publishInitializationFailure("Client settings database initialization failed");
+        publishInitializationFailure("Shared database initialization failed");
         break;
     }
 }

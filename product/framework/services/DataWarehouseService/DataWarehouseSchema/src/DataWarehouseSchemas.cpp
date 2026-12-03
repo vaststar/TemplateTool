@@ -112,7 +112,10 @@ RememberedAccountTable::RememberedAccountTable()
 LocalProfileTable::LocalProfileTable()
     : ucf::service::model::DBTableModel(TableName,{
         {UserIdField,           "TEXT PRIMARY KEY NOT NULL"},
-        {AutoLoginAllowedField, "INTEGER NOT NULL DEFAULT 0"}
+        {AutoLoginAllowedField, "INTEGER NOT NULL DEFAULT 0"},
+        {DisplayNameField,      "TEXT"},
+        {UsernameField,         "TEXT"},
+        {EmailField,            "TEXT"}
     })
 {
 }

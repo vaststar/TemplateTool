@@ -4,33 +4,34 @@
 #include <utility>
 
 #include <ucf/utilities/ThreadPoolUtils/ThreadPoolWrapper.h>
+#include <ucf/utilities/UUIDUtils/UUIDUtils.h>
 
-#include "AccountAutoLoginNotificationSink.h"
+#include "AccountNotificationSink.h"
 #include "AccountModel.h"
 
 namespace ucf::service {
 
-AccountManager::SessionTransition::SessionTransition(SessionTransition&& other) noexcept
-    : mModel(std::exchange(other.mModel, nullptr))
+AccountManager::SessionOperationGuard::SessionOperationGuard(SessionOperationGuard&& other) noexcept
+    : mManager(std::exchange(other.mManager, nullptr))
 {
 }
 
-AccountManager::SessionTransition::~SessionTransition()
+AccountManager::SessionOperationGuard::~SessionOperationGuard()
 {
     release();
 }
 
-void AccountManager::SessionTransition::release()
+void AccountManager::SessionOperationGuard::release()
 {
-    if (auto* model = std::exchange(mModel, nullptr))
+    if (auto* manager = std::exchange(mManager, nullptr))
     {
-        model->endSessionTransition();
+        manager->endSessionOperation();
     }
 }
 
 AccountManager::AccountManager(framework::ICoreFrameworkWPtr coreFramework)
     : mAccountModel(std::make_unique<AccountModel>(std::move(coreFramework)))
-    , mAutoLoginWorker(std::make_unique<utilities::ThreadPoolWrapper>(1, "AccountAutoLogin"))
+    , mLoginWorker(std::make_unique<utilities::ThreadPoolWrapper>(1, "AccountLogin"))
 {
 }
 
@@ -41,37 +42,52 @@ void AccountManager::bindSharedDatabase(const std::string& dbId)
     static_cast<void>(mAccountModel->bindSharedDatabase(dbId));
 }
 
-void AccountManager::setAutoLoginNotificationSink(std::weak_ptr<IAccountAutoLoginNotificationSink> sink)
+void AccountManager::setNotificationSink(std::weak_ptr<IAccountNotificationSink> sink)
 {
-    std::scoped_lock lock(mAutoLoginMutex);
-    mAutoLoginNotificationSink = std::move(sink);
+    std::scoped_lock lock(mLoginMutex);
+    mNotificationSink = std::move(sink);
+}
+
+std::shared_ptr<IAccountNotificationSink> AccountManager::notificationSink()
+{
+    std::scoped_lock lock(mLoginMutex);
+    return mNotificationSink.lock();
+}
+
+void AccountManager::publishSessionReady(
+    const UserSession& session, const std::shared_ptr<IAccountNotificationSink>& sink)
+{
+    if (sink)
+    {
+        sink->onUserSessionReady(session);
+    }
 }
 
 void AccountManager::tryAutoLogin()
 {
-    std::shared_ptr<IAccountAutoLoginNotificationSink> sink;
+    std::shared_ptr<IAccountNotificationSink> sink;
     auto rejection = AutoLoginEvent::Failed;
     {
-        std::scoped_lock lock(mAutoLoginMutex);
+        std::scoped_lock lock(mLoginMutex);
         if (mAutoLoginInFlight)
         {
             return;
         }
         mAutoLoginInFlight = true;
-        sink = mAutoLoginNotificationSink.lock();
-        if (mAcceptingAutoLogin)
+        sink = mNotificationSink.lock();
+        if (mAcceptingLogin)
         {
             try
             {
-                auto transition = tryBeginSessionTransition();
-                if (!transition)
+                auto guard = tryBeginSessionOperation();
+                if (!guard)
                 {
                     rejection = AutoLoginEvent::Busy;
                 }
-                else if (mAutoLoginWorker->submit(
+                else if (mLoginWorker->submit(
                     [self = shared_from_this(), sink,
-                     transition = std::make_shared<SessionTransition>(std::move(transition))] {
-                        self->runAutoLogin(*transition, sink);
+                     guard = std::make_shared<SessionOperationGuard>(std::move(guard))] {
+                        self->runAutoLogin(*guard, sink);
                     }))
                 {
                     return;
@@ -87,39 +103,42 @@ void AccountManager::tryAutoLogin()
     publishAutoLoginResult(rejection, sink);
 }
 
-void AccountManager::stopAutoLoginWorker()
+void AccountManager::stopLoginWorker()
 {
     {
-        std::scoped_lock lock(mAutoLoginMutex);
-        mAcceptingAutoLogin = false;
+        std::scoped_lock lock(mLoginMutex);
+        mAcceptingLogin = false;
     }
-    mAutoLoginWorker->shutdown();
+    mLoginWorker->shutdown();
 }
 
 void AccountManager::runAutoLogin(
-    SessionTransition& transition, const std::shared_ptr<IAccountAutoLoginNotificationSink>& sink)
+    SessionOperationGuard& guard, const std::shared_ptr<IAccountNotificationSink>& sink)
 {
     auto result = AutoLoginEvent::Failed;
     std::exception_ptr error;
     try
     {
-        const auto candidate = readAutoLoginCandidate();
-        if (!candidate.userId)
+        if (currentSession())
         {
-            result = candidate.result;
+            result = AutoLoginEvent::AlreadySignedIn;
         }
-        else
+        else if (std::optional<std::string> userId; mAccountModel->loadAutoLoginUserId(userId))
         {
-            if (sink)
+            if (!userId)
             {
-                sink->onAutoLoginEvent(AutoLoginEvent::Started);
+                result = AutoLoginEvent::NoRememberedAccount;
             }
-            if (const auto session = completeAutoLogin(*candidate.userId))
+            else
             {
-                result = AutoLoginEvent::SignedIn;
                 if (sink)
                 {
-                    sink->onAutoLoginSessionReady(*session);
+                    sink->onAutoLoginEvent(AutoLoginEvent::Started);
+                }
+                if (const auto login = signIn(*userId, std::nullopt); login.session)
+                {
+                    result = AutoLoginEvent::SignedIn;
+                    publishSessionReady(*login.session, sink);
                 }
             }
         }
@@ -129,7 +148,7 @@ void AccountManager::runAutoLogin(
         error = std::current_exception();
     }
 
-    transition.release();
+    guard.release();
     publishAutoLoginResult(result, sink);
     if (error)
     {
@@ -138,7 +157,7 @@ void AccountManager::runAutoLogin(
 }
 
 void AccountManager::publishAutoLoginResult(
-    AutoLoginEvent result, const std::shared_ptr<IAccountAutoLoginNotificationSink>& sink)
+    AutoLoginEvent result, const std::shared_ptr<IAccountNotificationSink>& sink)
 {
     // Inline requests from terminal observers still belong to this attempt.
     struct FinishAttempt
@@ -150,7 +169,7 @@ void AccountManager::publishAutoLoginResult(
             std::scoped_lock lock(mutex);
             inFlight = false;
         }
-    } finish{mAutoLoginMutex, mAutoLoginInFlight};
+    } finish{mLoginMutex, mAutoLoginInFlight};
 
     if (sink)
     {
@@ -158,114 +177,183 @@ void AccountManager::publishAutoLoginResult(
     }
 }
 
-AccountManager::SessionTransition AccountManager::tryBeginSessionTransition()
+AccountManager::SessionOperationGuard AccountManager::tryBeginSessionOperation()
 {
-    return SessionTransition{mAccountModel->tryBeginSessionTransition() ? mAccountModel.get() : nullptr};
-}
-
-std::vector<std::string> AccountManager::listLocalProfiles() const
-{
-    return mAccountModel->listLocalProfiles();
-}
-
-std::optional<std::string> AccountManager::createLocalProfile() const
-{
-    return mAccountModel->createLocalProfile();
-}
-
-AccountManager::LocalLoginAttempt AccountManager::loginLocalProfile(const std::string& userId, bool remember)
-{
-    bool rememberSaved = false;
-    auto session = establishSession([&]() -> std::optional<UserSession> {
-        if (!mAccountModel->loadLocalProfileRestorePermission(userId).has_value())
-        {
-            return std::nullopt;
-        }
-
-        auto openedSession = mAccountModel->prepareSession(userId);
-        if (openedSession)
-        {
-            rememberSaved = mAccountModel->saveRememberedAccount(userId, remember);
-        }
-        return openedSession;
-    });
-    return {std::move(session), rememberSaved};
-}
-
-AccountManager::AutoLoginCandidate AccountManager::readAutoLoginCandidate() const
-{
-    if (mAccountModel->currentSession())
+    std::scoped_lock lock(mSessionMutex);
+    if (mSessionOperationInProgress)
     {
-        return {AutoLoginEvent::AlreadySignedIn, std::nullopt};
+        return SessionOperationGuard{nullptr};
+    }
+    mSessionOperationInProgress = true;
+    return SessionOperationGuard{this};
+}
+
+void AccountManager::endSessionOperation()
+{
+    std::scoped_lock lock(mSessionMutex);
+    mSessionOperationInProgress = false;
+}
+
+std::vector<AccountInfo> AccountManager::listAccounts() const
+{
+    return mAccountModel->listAccounts();
+}
+
+std::optional<AccountInfo> AccountManager::getAccount(const std::string& userId) const
+{
+    return mAccountModel->getAccount(userId);
+}
+
+std::optional<std::string> AccountManager::createProfile(const std::optional<std::string>& displayName) const
+{
+    return mAccountModel->createProfile(displayName);
+}
+
+void AccountManager::login(const std::string& userId, bool remember, const std::string& requestId)
+{
+    std::shared_ptr<IAccountNotificationSink> sink;
+    {
+        std::scoped_lock lock(mLoginMutex);
+        sink = mNotificationSink.lock();
+        if (mAcceptingLogin)
+        {
+            try
+            {
+                auto guard = tryBeginSessionOperation();
+                if (guard && mLoginWorker->submit(
+                    [self = shared_from_this(), sink, userId, remember, requestId,
+                     guard = std::make_shared<SessionOperationGuard>(std::move(guard))] {
+                        self->runManualLogin(userId, remember, requestId, *guard, sink);
+                    }))
+                {
+                    return;
+                }
+            }
+            catch (...)
+            {
+                // Failure to submit the request is reported below.
+            }
+        }
     }
 
-    std::optional<std::string> userId;
-    if (!mAccountModel->loadAutoLoginUserId(userId))
+    if (sink)
     {
-        return {AutoLoginEvent::Failed, std::nullopt};
+        sink->onLoginFinished(requestId, LoginResult::Failed);
     }
-    if (!userId)
-    {
-        return {AutoLoginEvent::NoRememberedAccount, std::nullopt};
-    }
-    return {AutoLoginEvent::Started, std::move(userId)};
 }
 
-std::optional<UserSession> AccountManager::completeAutoLogin(const std::string& userId)
+void AccountManager::runManualLogin(
+    const std::string& userId, bool remember, const std::string& requestId,
+    SessionOperationGuard& guard, const std::shared_ptr<IAccountNotificationSink>& sink)
 {
-    return establishSession([&]() -> std::optional<UserSession> {
-        if (!verifyAutoLogin(userId))
+    auto result = LoginResult::Failed;
+    std::exception_ptr error;
+    try
+    {
+        const auto login = signIn(userId, remember);
+        result = login.result;
+        if (login.session)
         {
-            return std::nullopt;
+            publishSessionReady(*login.session, sink);
         }
-        return mAccountModel->prepareSession(userId);
-    });
+    }
+    catch (...)
+    {
+        error = std::current_exception();
+    }
+
+    guard.release();
+    if (sink)
+    {
+        sink->onLoginFinished(requestId, result);
+    }
+    if (error)
+    {
+        std::rethrow_exception(error);
+    }
 }
 
-AccountManager::LogoutAttempt AccountManager::logout()
+AccountManager::LoginAttempt AccountManager::signIn(const std::string& userId, std::optional<bool> remember)
 {
-    auto session = mAccountModel->currentSession();
+    if (currentSession())
+    {
+        return {};
+    }
+
+    const bool authorized = remember.has_value()
+        ? mAccountModel->loadLocalProfileRestorePermission(userId).has_value()
+        : verifyAutoLogin(userId);
+    if (!authorized)
+    {
+        return {};
+    }
+
+    UserSession session{userId, utilities::UUIDUtils::generateUUID(), {}};
+    auto dbId = mAccountModel->prepareProfileData(userId);
+    if (!dbId)
+    {
+        return {};
+    }
+    session.dbId = std::move(*dbId);
+
+    const bool rememberSaved = !remember.has_value() || mAccountModel->saveRememberedAccount(userId, *remember);
+    activateSession(session);
+    return {rememberSaved ? LoginResult::SignedIn : LoginResult::SignedInRememberFailed, std::move(session)};
+}
+
+LogoutResult AccountManager::logout()
+{
+    const auto guard = tryBeginSessionOperation();
+    if (!guard)
+    {
+        return LogoutResult::Busy;
+    }
+
+    const auto session = currentSession();
     if (!session)
     {
-        return {LogoutResult::NoSession, std::nullopt};
+        return LogoutResult::NoSession;
     }
 
     if (!mAccountModel->saveRememberedAccount(session->userId, false))
     {
-        return {LogoutResult::RememberUpdateFailed, std::nullopt};
+        return LogoutResult::RememberUpdateFailed;
     }
 
     const auto released = mAccountModel->releaseProfileData(session->userId);
     if (released != AccountModel::ProfileReleaseResult::Released)
     {
-        const auto result = released == AccountModel::ProfileReleaseResult::Busy
+        return released == AccountModel::ProfileReleaseResult::Busy
             ? LogoutResult::Busy : LogoutResult::StorageReleaseFailed;
-        return {result, std::nullopt};
     }
 
-    mAccountModel->setCurrentSession(std::nullopt);
-    return {LogoutResult::SignedOut, std::move(session)};
+    removeCurrentSession(session->userId);
+    if (const auto sink = notificationSink())
+    {
+        sink->onUserSessionEnded(*session);
+    }
+    return LogoutResult::SignedOut;
 }
 
-std::optional<UserSession> AccountManager::establishSession(
-    const std::function<std::optional<UserSession>()>& authorizeAndOpen)
+void AccountManager::activateSession(const UserSession& session)
 {
-    if (mAccountModel->currentSession())
-    {
-        return std::nullopt;
-    }
+    auto userId = session.userId;
+    std::scoped_lock lock(mSessionMutex);
+    mAccountModel->storeSession(session);
+    mCurrentUserId = std::move(userId);
+}
 
-    auto session = authorizeAndOpen();
-    if (session)
-    {
-        mAccountModel->setCurrentSession(session);
-    }
-    return session;
+void AccountManager::removeCurrentSession(const std::string& userId)
+{
+    std::scoped_lock lock(mSessionMutex);
+    mAccountModel->removeSession(userId);
+    mCurrentUserId.reset();
 }
 
 std::optional<UserSession> AccountManager::currentSession() const
 {
-    return mAccountModel->currentSession();
+    std::scoped_lock lock(mSessionMutex);
+    return mCurrentUserId ? mAccountModel->sessionForUser(*mCurrentUserId) : std::nullopt;
 }
 
 } // namespace ucf::service

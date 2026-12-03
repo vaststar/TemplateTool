@@ -16,15 +16,19 @@ class IAccountService : public IService, public virtual utilities::INotification
 public:
     ~IAccountService() override = default;
 
-    // Sorted profile IDs. Returns an empty list when none are available.
-    [[nodiscard]] virtual std::vector<std::string> listLocalProfiles() const = 0;
-    [[nodiscard]] virtual std::optional<std::string> createLocalProfile() = 0;
+    // Known accounts sorted by user ID. Returns an empty list when none are available.
+    [[nodiscard]] virtual std::vector<AccountInfo> listAccounts() const = 0;
+    [[nodiscard]] virtual std::optional<AccountInfo> getAccount(const std::string& userId) const = 0;
+    [[nodiscard]] virtual std::optional<std::string> createProfile(
+        const std::optional<std::string>& displayName = std::nullopt) = 0;
     // Subscribe before calling after shared storage is ready. A request made
     // during an active attempt shares its events through terminal publication.
     // A candidate produces Started before the terminal event. A request
     // without a candidate produces only a terminal event. Rejections can report inline.
     virtual void tryAutoLogin() = 0;
-    [[nodiscard]] virtual LocalLoginResult loginLocalProfile(const std::string& userId, bool remember) = 0;
+    // Subscribe to onLoginFinished and supply a fresh request ID to match the result.
+    // Rejections may be reported inline.
+    virtual void login(const std::string& userId, bool remember, const std::string& requestId) = 0;
     [[nodiscard]] virtual LogoutResult logout() = 0;
     [[nodiscard]] virtual std::optional<UserSession> currentSession() const = 0;
 };

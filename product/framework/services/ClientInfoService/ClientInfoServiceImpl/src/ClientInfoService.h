@@ -1,6 +1,5 @@
 #pragma once
 
-#include <atomic>
 #include <memory>
 #include <vector>
 #include <typeindex>
@@ -60,10 +59,11 @@ public:
     virtual std::string getExecutablePath() const override;
     virtual std::string getInstallDirectory() const override;
 
-    bool initializeAppClient() override;
+    void initializeAppClient() override;
     virtual bool isClientInfoReady() const override;
 
-    // IClientInfoNotificationSink — translate model events to outward callbacks.
+    // IClientInfoNotificationSink — translate internal events to outward callbacks.
+    void onSharedDatabaseReady(const std::string& dbId) override;
     void onClientInfoReady() override;
     void onClientInfoLoadFailed(ClientInfoLoadError error) override;
     void onClientLanguageChanged(model::LanguageType languageType) override;
@@ -78,6 +78,5 @@ private:
 private:
     class DataPrivate;
     std::unique_ptr<DataPrivate> mDataPrivate;
-    std::atomic_bool mSharedDatabaseReady{false};
 };
 }

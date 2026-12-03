@@ -52,7 +52,7 @@ std::vector<ServiceDependency> AccountService::dependencies() const
 void AccountService::initService()
 {
     const auto self = shared_from_this();
-    mDataPrivate->mAccountManager->setAutoLoginNotificationSink(self);
+    mDataPrivate->mAccountManager->setNotificationSink(self);
     if (const auto coreFramework = mDataPrivate->mCoreFrameworkWPtr.lock())
     {
         coreFramework->registerCallback(self);
@@ -66,7 +66,7 @@ void AccountService::initService()
 
 void AccountService::deinitService()
 {
-    mDataPrivate->mAccountManager->stopAutoLoginWorker();
+    mDataPrivate->mAccountManager->stopLoginWorker();
     if (const auto coreFramework = mDataPrivate->mCoreFrameworkWPtr.lock())
     {
         coreFramework->unRegisterCallback(shared_from_this());
@@ -80,7 +80,7 @@ void AccountService::deinitService()
 void AccountService::onCoreFrameworkExit()
 {
     // Drain before the framework starts tearing down session consumers and storage.
-    mDataPrivate->mAccountManager->stopAutoLoginWorker();
+    mDataPrivate->mAccountManager->stopLoginWorker();
 }
 
 void AccountService::onSharedDatabaseReady(const std::string& sharedDbId)
@@ -88,14 +88,19 @@ void AccountService::onSharedDatabaseReady(const std::string& sharedDbId)
     mDataPrivate->mAccountManager->bindSharedDatabase(sharedDbId);
 }
 
-std::vector<std::string> AccountService::listLocalProfiles() const
+std::vector<AccountInfo> AccountService::listAccounts() const
 {
-    return mDataPrivate->mAccountManager->listLocalProfiles();
+    return mDataPrivate->mAccountManager->listAccounts();
 }
 
-std::optional<std::string> AccountService::createLocalProfile()
+std::optional<AccountInfo> AccountService::getAccount(const std::string& userId) const
 {
-    return mDataPrivate->mAccountManager->createLocalProfile();
+    return mDataPrivate->mAccountManager->getAccount(userId);
+}
+
+std::optional<std::string> AccountService::createProfile(const std::optional<std::string>& displayName)
+{
+    return mDataPrivate->mAccountManager->createProfile(displayName);
 }
 
 void AccountService::tryAutoLogin()
@@ -108,45 +113,29 @@ void AccountService::onAutoLoginEvent(AutoLoginEvent event)
     fireNotification(&IAccountServiceCallback::onAutoLoginEvent, event);
 }
 
-void AccountService::onAutoLoginSessionReady(const UserSession& session)
+void AccountService::onUserSessionReady(const UserSession& session)
 {
     fireNotification(&IAccountServiceCallback::onUserSessionReady, session);
 }
 
-LocalLoginResult AccountService::loginLocalProfile(const std::string& userId, bool remember)
+void AccountService::onUserSessionEnded(const UserSession& session)
 {
-    auto& manager = *mDataPrivate->mAccountManager;
-    const auto transition = manager.tryBeginSessionTransition();
-    if (!transition)
-    {
-        return LocalLoginResult::Failed;
-    }
+    fireNotification(&IAccountServiceCallback::onUserSessionEnded, session);
+}
 
-    const auto login = manager.loginLocalProfile(userId, remember);
-    if (!login.session)
-    {
-        return LocalLoginResult::Failed;
-    }
+void AccountService::onLoginFinished(const std::string& requestId, LoginResult result)
+{
+    fireNotification(&IAccountServiceCallback::onLoginFinished, requestId, result);
+}
 
-    fireNotification(&IAccountServiceCallback::onUserSessionReady, *login.session);
-    return login.rememberSaved ? LocalLoginResult::SignedIn : LocalLoginResult::SignedInRememberFailed;
+void AccountService::login(const std::string& userId, bool remember, const std::string& requestId)
+{
+    mDataPrivate->mAccountManager->login(userId, remember, requestId);
 }
 
 LogoutResult AccountService::logout()
 {
-    auto& manager = *mDataPrivate->mAccountManager;
-    const auto transition = manager.tryBeginSessionTransition();
-    if (!transition)
-    {
-        return LogoutResult::Busy;
-    }
-
-    const auto logout = manager.logout();
-    if (logout.session)
-    {
-        fireNotification(&IAccountServiceCallback::onUserSessionEnded, *logout.session);
-    }
-    return logout.result;
+    return mDataPrivate->mAccountManager->logout();
 }
 
 std::optional<UserSession> AccountService::currentSession() const

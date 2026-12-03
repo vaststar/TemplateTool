@@ -1,6 +1,5 @@
 #pragma once
 
-#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -17,78 +16,75 @@ class ThreadPoolWrapper;
 namespace ucf::service {
 
 class AccountModel;
-class IAccountAutoLoginNotificationSink;
+class IAccountNotificationSink;
 
 class AccountManager final : public std::enable_shared_from_this<AccountManager>
 {
 public:
-    // Keep admission held until the service finishes publishing the state change.
-    class SessionTransition
-    {
-    public:
-        ~SessionTransition();
-        SessionTransition(SessionTransition&& other) noexcept;
-        SessionTransition(const SessionTransition&) = delete;
-        SessionTransition& operator=(const SessionTransition&) = delete;
-        explicit operator bool() const { return mModel != nullptr; }
-        void release();
-
-    private:
-        friend class AccountManager;
-        explicit SessionTransition(AccountModel* model) : mModel(model) {}
-        AccountModel* mModel;
-    };
-
-    struct LocalLoginAttempt
-    {
-        std::optional<UserSession> session;
-        bool rememberSaved = false;
-    };
-
-    struct LogoutAttempt
-    {
-        LogoutResult result;
-        std::optional<UserSession> session;
-    };
-
     explicit AccountManager(framework::ICoreFrameworkWPtr coreFramework);
     ~AccountManager();
     AccountManager(const AccountManager&) = delete;
     AccountManager& operator=(const AccountManager&) = delete;
 
     void bindSharedDatabase(const std::string& dbId);
-    void setAutoLoginNotificationSink(std::weak_ptr<IAccountAutoLoginNotificationSink> sink);
+    void setNotificationSink(std::weak_ptr<IAccountNotificationSink> sink);
     void tryAutoLogin();
-    void stopAutoLoginWorker();
-    [[nodiscard]] SessionTransition tryBeginSessionTransition();
-    [[nodiscard]] std::vector<std::string> listLocalProfiles() const;
-    [[nodiscard]] std::optional<std::string> createLocalProfile() const;
-    // Keep a successful SessionTransition alive during the operation and notification.
-    [[nodiscard]] LocalLoginAttempt loginLocalProfile(const std::string& userId, bool remember);
-    [[nodiscard]] LogoutAttempt logout();
+    void stopLoginWorker();
+    [[nodiscard]] std::vector<AccountInfo> listAccounts() const;
+    [[nodiscard]] std::optional<AccountInfo> getAccount(const std::string& userId) const;
+    [[nodiscard]] std::optional<std::string> createProfile(const std::optional<std::string>& displayName) const;
+    void login(const std::string& userId, bool remember, const std::string& requestId);
+    [[nodiscard]] LogoutResult logout();
     [[nodiscard]] std::optional<UserSession> currentSession() const;
 
 private:
-    struct AutoLoginCandidate
+    // Keep admission held through session ready and ended notifications.
+    class SessionOperationGuard
     {
-        AutoLoginEvent result;
-        std::optional<std::string> userId;
+    public:
+        ~SessionOperationGuard();
+        SessionOperationGuard(SessionOperationGuard&& other) noexcept;
+        SessionOperationGuard(const SessionOperationGuard&) = delete;
+        SessionOperationGuard& operator=(const SessionOperationGuard&) = delete;
+        explicit operator bool() const { return mManager != nullptr; }
+        void release();
+
+    private:
+        friend class AccountManager;
+        explicit SessionOperationGuard(AccountManager* manager) : mManager(manager) {}
+        AccountManager* mManager;
     };
 
-    void runAutoLogin(SessionTransition& transition, const std::shared_ptr<IAccountAutoLoginNotificationSink>& sink);
-    void publishAutoLoginResult(AutoLoginEvent result, const std::shared_ptr<IAccountAutoLoginNotificationSink>& sink);
-    [[nodiscard]] AutoLoginCandidate readAutoLoginCandidate() const;
-    [[nodiscard]] std::optional<UserSession> completeAutoLogin(const std::string& userId);
-    [[nodiscard]] std::optional<UserSession> establishSession(
-        const std::function<std::optional<UserSession>()>& authorizeAndOpen);
+    struct LoginAttempt
+    {
+        LoginResult result = LoginResult::Failed;
+        std::optional<UserSession> session;
+    };
+
+    [[nodiscard]] SessionOperationGuard tryBeginSessionOperation();
+    void endSessionOperation();
+    void activateSession(const UserSession& session);
+    void removeCurrentSession(const std::string& userId);
+
+    [[nodiscard]] std::shared_ptr<IAccountNotificationSink> notificationSink();
+    static void publishSessionReady(const UserSession& session, const std::shared_ptr<IAccountNotificationSink>& sink);
+    void runAutoLogin(SessionOperationGuard& guard, const std::shared_ptr<IAccountNotificationSink>& sink);
+    void runManualLogin(const std::string& userId, bool remember, const std::string& requestId,
+                        SessionOperationGuard& guard, const std::shared_ptr<IAccountNotificationSink>& sink);
+    void publishAutoLoginResult(AutoLoginEvent result, const std::shared_ptr<IAccountNotificationSink>& sink);
+    // Manual sign-in supplies a remember preference. Restoring a session leaves it unchanged.
+    [[nodiscard]] LoginAttempt signIn(const std::string& userId, std::optional<bool> remember);
     [[nodiscard]] bool verifyAutoLogin(const std::string& userId) const;
 
     const std::unique_ptr<AccountModel> mAccountModel;
-    std::mutex mAutoLoginMutex;
-    std::weak_ptr<IAccountAutoLoginNotificationSink> mAutoLoginNotificationSink;
-    bool mAcceptingAutoLogin = true;
+    mutable std::mutex mSessionMutex;
+    bool mSessionOperationInProgress = false;
+    std::optional<std::string> mCurrentUserId;
+    std::mutex mLoginMutex;
+    std::weak_ptr<IAccountNotificationSink> mNotificationSink;
+    bool mAcceptingLogin = true;
     bool mAutoLoginInFlight = false;
-    const std::unique_ptr<utilities::ThreadPoolWrapper> mAutoLoginWorker;
+    const std::unique_ptr<utilities::ThreadPoolWrapper> mLoginWorker;
 };
 
 } // namespace ucf::service

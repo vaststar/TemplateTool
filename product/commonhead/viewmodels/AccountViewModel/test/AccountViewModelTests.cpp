@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <string>
@@ -21,6 +22,7 @@ using namespace commonHead::viewModels;
 using namespace ucf::service;
 
 constexpr auto kProfileId = "local-profile-1";
+constexpr auto kLoginRequestId = "login-request-1";
 
 class TestAccountService final
     : public IAccountService
@@ -28,8 +30,22 @@ class TestAccountService final
 {
 public:
     std::string getServiceName() const override { return "TestAccountService"; }
-    std::vector<std::string> listLocalProfiles() const override { return localProfiles; }
-    std::optional<std::string> createLocalProfile() override { return kProfileId; }
+    std::vector<ucf::service::AccountInfo> listAccounts() const override { return accountInfos; }
+    std::optional<ucf::service::AccountInfo> getAccount(const std::string& userId) const override
+    {
+        const auto account = std::ranges::find(accountInfos, userId, &ucf::service::AccountInfo::userId);
+        if (account == accountInfos.end())
+        {
+            return std::nullopt;
+        }
+        return *account;
+    }
+
+    std::optional<std::string> createProfile(const std::optional<std::string>& displayName) override
+    {
+        lastDisplayName = displayName;
+        return kProfileId;
+    }
 
     void tryAutoLogin() override
     {
@@ -39,15 +55,22 @@ public:
         }
     }
 
-    LocalLoginResult loginLocalProfile(const std::string& userId, bool remember) override
+    void login(const std::string& userId, bool remember, const std::string& requestId) override
     {
         lastRemember = remember;
-        if (loginResult != LocalLoginResult::Failed)
+        mPendingLogin = PendingLogin{userId, requestId};
+    }
+
+    void finishLogin()
+    {
+        const auto login = std::exchange(mPendingLogin, std::nullopt);
+        REQUIRE(login);
+        if (loginResult != LoginResult::Failed)
         {
-            mSession = UserSession{userId, "session-id", "database-id"};
+            mSession = UserSession{login->userId, "session-id", "database-id"};
             fireNotification(&IAccountServiceCallback::onUserSessionReady, *mSession);
         }
-        return loginResult;
+        fireNotification(&IAccountServiceCallback::onLoginFinished, login->requestId, loginResult);
     }
 
     LogoutResult logout() override
@@ -70,9 +93,10 @@ public:
         return mSession;
     }
 
-    std::vector<std::string> localProfiles;
+    std::vector<ucf::service::AccountInfo> accountInfos;
+    std::optional<std::string> lastDisplayName;
     std::vector<AutoLoginEvent> autoLoginEvents{AutoLoginEvent::NoRememberedAccount};
-    LocalLoginResult loginResult = LocalLoginResult::SignedIn;
+    LoginResult loginResult = LoginResult::SignedIn;
     LogoutResult logoutResult = LogoutResult::SignedOut;
     bool lastRemember = false;
     mutable int sessionReads = 0;
@@ -81,6 +105,12 @@ private:
     void initService() override {}
     void deinitService() override {}
 
+    struct PendingLogin
+    {
+        std::string userId;
+        std::string requestId;
+    };
+    std::optional<PendingLogin> mPendingLogin;
     std::optional<UserSession> mSession;
 };
 
@@ -113,9 +143,14 @@ public:
 
     void onAccountChanged() override { accounts.push_back(mViewModel.currentAccount()); }
     void onAutoLoginEvent(AccountAutoLoginEvent event) override { autoLoginEvents.push_back(event); }
+    void onLoginFinished(const std::string& requestId, AccountLoginResult result) override
+    {
+        loginResults.emplace_back(requestId, result);
+    }
 
     std::vector<std::optional<std::string>> accounts;
     std::vector<AccountAutoLoginEvent> autoLoginEvents;
+    std::vector<std::pair<std::string, AccountLoginResult>> loginResults;
 
 private:
     const IAccountViewModel& mViewModel;
@@ -126,7 +161,8 @@ private:
 TEST_CASE_METHOD(AccountViewModelFixture, "AccountViewModel reads the current account after late creation",
                  "[AccountViewModel]")
 {
-    REQUIRE(account->loginLocalProfile(kProfileId, false) == LocalLoginResult::SignedIn);
+    account->login(kProfileId, false, kLoginRequestId);
+    account->finishLogin();
     const auto viewModel = createViewModel();
     REQUIRE(viewModel);
     CHECK(viewModel->getViewModelName() == "AccountViewModel");
@@ -147,12 +183,22 @@ TEST_CASE_METHOD(AccountViewModelFixture, "AccountViewModel forwards account com
     viewModel->initViewModel();
 
     CHECK_FALSE(viewModel->currentAccount());
-    const auto profileId = viewModel->createLocalProfile();
+    const std::optional<std::string> displayName{"Example profile"};
+    const auto profileId = viewModel->createProfile(displayName);
     REQUIRE(profileId == kProfileId);
+    CHECK(account->lastDisplayName == displayName);
     CHECK(observer->accounts.empty());
 
-    CHECK(viewModel->loginLocalProfile(*profileId, true) == AccountLoginResult::SignedIn);
+    viewModel->login(*profileId, true, kLoginRequestId);
     CHECK(account->lastRemember);
+    CHECK(observer->accounts.empty());
+    CHECK(observer->loginResults.empty());
+    CHECK_FALSE(viewModel->currentAccount());
+
+    account->finishLogin();
+    REQUIRE(observer->loginResults.size() == 1);
+    CHECK(observer->loginResults.front().first == kLoginRequestId);
+    CHECK(observer->loginResults.front().second == AccountLoginResult::SignedIn);
     REQUIRE(observer->accounts.size() == 1);
     CHECK(observer->accounts.front() == kProfileId);
 
@@ -165,16 +211,38 @@ TEST_CASE_METHOD(AccountViewModelFixture, "AccountViewModel forwards account com
 TEST_CASE_METHOD(AccountViewModelFixture, "AccountViewModel keeps the signed-in account when remembering fails",
                  "[AccountViewModel]")
 {
-    account->loginResult = LocalLoginResult::SignedInRememberFailed;
+    account->loginResult = LoginResult::SignedInRememberFailed;
     const auto viewModel = createViewModel();
     const auto observer = std::make_shared<AccountObserver>(*viewModel);
     viewModel->registerCallback(observer);
     viewModel->initViewModel();
 
-    CHECK(viewModel->loginLocalProfile(kProfileId, true) == AccountLoginResult::SignedInRememberFailed);
+    viewModel->login(kProfileId, true, kLoginRequestId);
+    account->finishLogin();
+    REQUIRE(observer->loginResults.size() == 1);
+    CHECK(observer->loginResults.front().first == kLoginRequestId);
+    CHECK(observer->loginResults.front().second == AccountLoginResult::SignedInRememberFailed);
     CHECK(viewModel->currentAccount() == kProfileId);
     REQUIRE(observer->accounts.size() == 1);
     CHECK(observer->accounts.front() == kProfileId);
+}
+
+TEST_CASE_METHOD(AccountViewModelFixture, "AccountViewModel reports failed login without changing the current account",
+                 "[AccountViewModel]")
+{
+    account->loginResult = LoginResult::Failed;
+    const auto viewModel = createViewModel();
+    const auto observer = std::make_shared<AccountObserver>(*viewModel);
+    viewModel->registerCallback(observer);
+    viewModel->initViewModel();
+
+    viewModel->login(kProfileId, false, kLoginRequestId);
+    account->finishLogin();
+    REQUIRE(observer->loginResults.size() == 1);
+    CHECK(observer->loginResults.front().first == kLoginRequestId);
+    CHECK(observer->loginResults.front().second == AccountLoginResult::Failed);
+    CHECK(observer->accounts.empty());
+    CHECK_FALSE(viewModel->currentAccount());
 }
 
 TEST_CASE_METHOD(AccountViewModelFixture, "AccountViewModel keeps the current account when logout fails",
@@ -184,7 +252,8 @@ TEST_CASE_METHOD(AccountViewModelFixture, "AccountViewModel keeps the current ac
         std::pair{LogoutResult::Busy, AccountLogoutResult::Busy},
         std::pair{LogoutResult::RememberUpdateFailed, AccountLogoutResult::RememberUpdateFailed},
         std::pair{LogoutResult::StorageReleaseFailed, AccountLogoutResult::StorageReleaseFailed});
-    REQUIRE(account->loginLocalProfile(kProfileId, false) == LocalLoginResult::SignedIn);
+    account->login(kProfileId, false, kLoginRequestId);
+    account->finishLogin();
     account->logoutResult = failure.first;
     const auto viewModel = createViewModel();
     const auto observer = std::make_shared<AccountObserver>(*viewModel);
@@ -196,18 +265,22 @@ TEST_CASE_METHOD(AccountViewModelFixture, "AccountViewModel keeps the current ac
     CHECK(observer->accounts.empty());
 }
 
-TEST_CASE_METHOD(AccountViewModelFixture, "AccountViewModel forwards profile list results",
+TEST_CASE_METHOD(AccountViewModelFixture, "AccountViewModel forwards account lists and details",
                  "[AccountViewModel]")
 {
     const auto viewModel = createViewModel();
-    CHECK(viewModel->listLocalProfiles().empty());
+    CHECK(viewModel->listAccounts().empty());
+    CHECK_FALSE(viewModel->getAccount(kProfileId));
 
-    const std::vector<std::string> profiles{kProfileId};
-    account->localProfiles = profiles;
-    CHECK(viewModel->listLocalProfiles() == profiles);
+    account->accountInfos = {{kProfileId, "Example Profile", "example", "example@example.test"}};
+    const std::vector<commonHead::viewModels::AccountInfo> expected{
+        {kProfileId, "Example Profile", "example", "example@example.test"}};
+    CHECK(viewModel->listAccounts() == expected);
+    CHECK(viewModel->getAccount(kProfileId) == expected.front());
+    CHECK_FALSE(viewModel->getAccount("unknown"));
 
-    account->localProfiles.clear();
-    CHECK(viewModel->listLocalProfiles().empty());
+    account->accountInfos.clear();
+    CHECK(viewModel->listAccounts().empty());
 }
 
 TEST_CASE_METHOD(AccountViewModelFixture, "AccountViewModel forwards auto-login events in order",
@@ -238,9 +311,13 @@ TEST_CASE("AccountViewModel handles a missing framework", "[AccountViewModel][Ap
 
     viewModel->tryAutoLogin();
     CHECK(observer->autoLoginEvents == std::vector{AccountAutoLoginEvent::Failed});
-    CHECK(viewModel->listLocalProfiles().empty());
-    CHECK_FALSE(viewModel->createLocalProfile());
-    CHECK(viewModel->loginLocalProfile(kProfileId, false) == AccountLoginResult::ServiceUnavailable);
+    CHECK(viewModel->listAccounts().empty());
+    CHECK_FALSE(viewModel->getAccount(kProfileId));
+    CHECK_FALSE(viewModel->createProfile());
+    viewModel->login(kProfileId, false, kLoginRequestId);
+    REQUIRE(observer->loginResults.size() == 1);
+    CHECK(observer->loginResults.front().first == kLoginRequestId);
+    CHECK(observer->loginResults.front().second == AccountLoginResult::ServiceUnavailable);
     CHECK(viewModel->logout() == AccountLogoutResult::ServiceUnavailable);
     CHECK_FALSE(viewModel->currentAccount());
 }

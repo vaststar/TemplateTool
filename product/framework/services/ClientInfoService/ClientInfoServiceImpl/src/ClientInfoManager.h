@@ -1,8 +1,8 @@
 #pragma once
 
+#include <atomic>
 #include <filesystem>
 #include <memory>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -48,9 +48,8 @@ public:
     model::ThemeType              getCurrentThemeType() const;
     std::vector<model::ThemeType> getSupportedThemeTypes() const;
 
-    // ===== Startup delegated to ClientInfoModel =====
-    [[nodiscard]] std::optional<std::string> openSharedDatabase() const;
-    void loadSharedDatabaseSettings(const std::string& dbId);
+    // ===== Startup =====
+    void initializeAppClient();
 
     // Late-subscriber short-circuit query, delegated to the Model.
     bool isReady() const;
@@ -73,5 +72,6 @@ public:
 private:
     const ucf::framework::ICoreFrameworkWPtr mCoreFrameworkWPtr;
     const std::unique_ptr<ClientInfoModel>   mClientInfoModel;
+    std::atomic_bool mSharedDatabaseReady{false};
 };
 }

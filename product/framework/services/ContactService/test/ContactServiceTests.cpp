@@ -25,9 +25,12 @@
 #include <ucf/services/DataWarehouseService/IDataWarehouseService.h>
 #include <ucf/utilities/NotificationHelper/NotificationHelper.h>
 
+#include "AccountTestLogin.h"
 #include "AccountTestStorage.h"
 
 namespace {
+
+using ucf::service::test::loginAndWait;
 
 class TestPersonContact final : public ucf::service::model::IPersonContact
 {
@@ -111,8 +114,9 @@ class TestAccountSessions final
 {
 public:
     std::string getServiceName() const override { return "TestAccountSessions"; }
-    std::vector<std::string> listLocalProfiles() const override { return {}; }
-    std::optional<std::string> createLocalProfile() override { return std::nullopt; }
+    std::vector<ucf::service::AccountInfo> listAccounts() const override { return {}; }
+    std::optional<ucf::service::AccountInfo> getAccount(const std::string&) const override { return std::nullopt; }
+    std::optional<std::string> createProfile(const std::optional<std::string>&) override { return std::nullopt; }
     std::optional<ucf::service::UserSession> currentSession() const override { return mSession; }
 
     void tryAutoLogin() override
@@ -122,11 +126,12 @@ public:
             mSession ? AutoLoginEvent::AlreadySignedIn : AutoLoginEvent::NoRememberedAccount);
     }
 
-    ucf::service::LocalLoginResult loginLocalProfile(const std::string& userId, bool) override
+    void login(const std::string& userId, bool, const std::string& requestId) override
     {
         mSession = ucf::service::UserSession{userId, std::to_string(++mSessionCount), "user:" + userId};
         fireNotification(&ucf::service::IAccountServiceCallback::onUserSessionReady, *mSession);
-        return ucf::service::LocalLoginResult::SignedIn;
+        fireNotification(&ucf::service::IAccountServiceCallback::onLoginFinished,
+            requestId, ucf::service::LoginResult::SignedIn);
     }
 
     ucf::service::LogoutResult logout() override
@@ -207,7 +212,7 @@ TEST_CASE("ContactService preserves person profile fields", "[ContactService][Pe
     auto service = impl::createContactService(fakeCoreFramework);
     REQUIRE(service != nullptr);
     service->initComponent();
-    REQUIRE(account->loginLocalProfile("profile-a", false) == LocalLoginResult::SignedIn);
+    REQUIRE(loginAndWait(*account, "profile-a", false) == LoginResult::SignedIn);
 
     service->addPersonContacts({
         std::make_shared<TestPersonContact>(
@@ -280,7 +285,7 @@ TEST_CASE("ContactService keeps memory changes and reports persistence failures"
     auto callback = std::make_shared<TestContactCallback>();
     service->registerCallback(callback);
     service->initComponent();
-    REQUIRE(account->loginLocalProfile("profile-a", false) == LocalLoginResult::SignedIn);
+    REQUIRE(loginAndWait(*account, "profile-a", false) == LoginResult::SignedIn);
 
     service->addPersonContacts({std::make_shared<TestPersonContact>("person-2", "Grace Hopper", "Grace", "Hopper", TestPersonContact::Gender::Female, "", "grace@example.com")});
 
@@ -306,15 +311,19 @@ TEST_CASE("ContactService keeps SQLite contacts separate across account sessions
 
     const TemporaryDirectory directory;
     const ScopedStorageRoot storageRoot{directory.path};
+    bool readyAtEveryNotification = true;
     const ContactRuntime runtime;
     const auto callback = std::make_shared<TestContactCallback>();
-    callback->checkReady = [&] { CHECK(runtime.contacts->isContactDirectoryReady()); };
+    callback->checkReady = [&] {
+        readyAtEveryNotification = runtime.contacts->isContactDirectoryReady() && readyAtEveryNotification;
+    };
     callback->checkInvalidated = [&] {
         CHECK(runtime.contacts->getPersonContactList().empty());
         CHECK_FALSE(runtime.contacts->isContactDirectoryReady());
     };
     runtime.contacts->registerCallback(callback);
-    REQUIRE(runtime.clientInfo->initializeAppClient());
+    runtime.clientInfo->initializeAppClient();
+    REQUIRE(runtime.clientInfo->isClientInfoReady());
 
     const std::string contactId = "person-1";
     const auto add = [&](const std::string& name) {
@@ -339,12 +348,12 @@ TEST_CASE("ContactService keeps SQLite contacts separate across account sessions
     CHECK(callback->addedCount == 0);
     CHECK(callback->directoryEvents.empty());
 
-    const auto userA = runtime.account->createLocalProfile();
-    const auto userB = runtime.account->createLocalProfile();
+    const auto userA = runtime.account->createProfile();
+    const auto userB = runtime.account->createProfile();
     REQUIRE(userA);
     REQUIRE(userB);
 
-    REQUIRE(runtime.account->loginLocalProfile(*userA, false) == LocalLoginResult::SignedIn);
+    REQUIRE(loginAndWait(*runtime.account, *userA, false) == LoginResult::SignedIn);
     REQUIRE(runtime.contacts->isContactDirectoryReady());
     add("A contact");
     const auto sessionA = runtime.account->currentSession();
@@ -359,7 +368,7 @@ TEST_CASE("ContactService keeps SQLite contacts separate across account sessions
     CHECK_FALSE(runtime.contacts->getPersonContact(contactId));
     CHECK(callback->addedCount == 1);
 
-    REQUIRE(runtime.account->loginLocalProfile(*userB, false) == LocalLoginResult::SignedIn);
+    REQUIRE(loginAndWait(*runtime.account, *userB, false) == LoginResult::SignedIn);
     REQUIRE(runtime.contacts->isContactDirectoryReady());
     CHECK(runtime.contacts->getPersonContactList().empty());
     add("B contact");
@@ -374,7 +383,7 @@ TEST_CASE("ContactService keeps SQLite contacts separate across account sessions
 
     REQUIRE(runtime.account->logout() == LogoutResult::SignedOut);
     CHECK(runtime.contacts->getPersonContactList().empty());
-    REQUIRE(runtime.account->loginLocalProfile(*userA, false) == LocalLoginResult::SignedIn);
+    REQUIRE(loginAndWait(*runtime.account, *userA, false) == LoginResult::SignedIn);
     REQUIRE(runtime.contacts->isContactDirectoryReady());
     const auto restoredA = runtime.account->currentSession();
     REQUIRE(restoredA);
@@ -389,6 +398,7 @@ TEST_CASE("ContactService keeps SQLite contacts separate across account sessions
     const std::vector<Event> expectedEvents{
         Event::Ready, Event::Invalidated, Event::Ready, Event::Invalidated, Event::Ready};
     CHECK(callback->directoryEvents == expectedEvents);
+    CHECK(readyAtEveryNotification);
 }
 
 TEST_CASE("ContactService ignores a delayed read after the same profile signs in again", "[ContactService][Session]")
@@ -428,12 +438,12 @@ TEST_CASE("ContactService ignores a delayed read after the same profile signs in
         CHECK_FALSE(contacts->isContactDirectoryReady());
     };
     contacts->registerCallback(callback);
-    REQUIRE(account->loginLocalProfile("profile-a", false) == LocalLoginResult::SignedIn);
+    REQUIRE(loginAndWait(*account, "profile-a", false) == LoginResult::SignedIn);
     CHECK(pendingPersonReads.empty());
     contacts->initComponent();
     REQUIRE(pendingPersonReads.size() == 1);
     REQUIRE(account->logout() == LogoutResult::SignedOut);
-    REQUIRE(account->loginLocalProfile("profile-a", false) == LocalLoginResult::SignedIn);
+    REQUIRE(loginAndWait(*account, "profile-a", false) == LoginResult::SignedIn);
     REQUIRE(pendingPersonReads.size() == 2);
 
     const auto completePersonRead = [&](std::size_t index, const std::string& contactId) {
@@ -460,7 +470,7 @@ TEST_CASE("ContactService ignores a delayed read after the same profile signs in
     REQUIRE(account->logout() == LogoutResult::SignedOut);
     CHECK(contacts->getPersonContactList().empty());
     CHECK_FALSE(contacts->isContactDirectoryReady());
-    REQUIRE(account->loginLocalProfile("profile-a", false) == LocalLoginResult::SignedIn);
+    REQUIRE(loginAndWait(*account, "profile-a", false) == LoginResult::SignedIn);
     REQUIRE(contacts->isContactDirectoryReady());
     CHECK(readCount == readsBeforeWarmLogin);
     CHECK(callback->readyCount == 2);
@@ -474,7 +484,7 @@ TEST_CASE("ContactService ignores a delayed read after the same profile signs in
     CHECK(callback->failures.front().error == ContactWriteError::DatabaseWriteFailed);
 
     REQUIRE(account->logout() == LogoutResult::SignedOut);
-    REQUIRE(account->loginLocalProfile("profile-a", false) == LocalLoginResult::SignedIn);
+    REQUIRE(loginAndWait(*account, "profile-a", false) == LoginResult::SignedIn);
     REQUIRE(pendingPersonReads.size() == 3);
     CHECK_FALSE(contacts->isContactDirectoryReady());
     CHECK_FALSE(contacts->getPersonContact("unpersisted"));
@@ -488,13 +498,13 @@ TEST_CASE("ContactService ignores a delayed read after the same profile signs in
     REQUIRE(previousSession);
     const auto eventCount = callback->directoryEvents.size();
     using Event = TestContactCallback::DirectoryEvent;
-    REQUIRE(account->loginLocalProfile("profile-b", false) == LocalLoginResult::SignedIn);
+    REQUIRE(loginAndWait(*account, "profile-b", false) == LoginResult::SignedIn);
     REQUIRE(callback->directoryEvents.size() == eventCount + 1);
     CHECK(callback->directoryEvents.back() == Event::Invalidated);
     REQUIRE(pendingPersonReads.size() == 4);
     completePersonRead(3, "other-profile");
     const auto readsBeforeReplacement = readCount;
-    REQUIRE(account->loginLocalProfile("profile-a", false) == LocalLoginResult::SignedIn);
+    REQUIRE(loginAndWait(*account, "profile-a", false) == LoginResult::SignedIn);
     REQUIRE(callback->directoryEvents.size() == eventCount + 4);
     CHECK(callback->directoryEvents[eventCount + 2] == Event::Invalidated);
     CHECK(callback->directoryEvents.back() == Event::Ready);

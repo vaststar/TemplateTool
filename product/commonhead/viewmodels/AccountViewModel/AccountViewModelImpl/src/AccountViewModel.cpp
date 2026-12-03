@@ -11,6 +11,11 @@ namespace commonHead::viewModels {
 
 namespace {
 
+AccountInfo toAccountInfo(const ucf::service::AccountInfo& info)
+{
+    return {info.userId, info.displayName, info.username, info.email};
+}
+
 AccountAutoLoginEvent accountAutoLoginEvent(ucf::service::AutoLoginEvent event)
 {
     using ucf::service::AutoLoginEvent;
@@ -29,6 +34,21 @@ AccountAutoLoginEvent accountAutoLoginEvent(ucf::service::AutoLoginEvent event)
         return AccountAutoLoginEvent::Busy;
     }
     return AccountAutoLoginEvent::Failed;
+}
+
+AccountLoginResult accountLoginResult(ucf::service::LoginResult result)
+{
+    using ucf::service::LoginResult;
+    switch (result)
+    {
+    case LoginResult::SignedIn:
+        return AccountLoginResult::SignedIn;
+    case LoginResult::SignedInRememberFailed:
+        return AccountLoginResult::SignedInRememberFailed;
+    case LoginResult::Failed:
+        return AccountLoginResult::Failed;
+    }
+    return AccountLoginResult::Failed;
 }
 
 } // namespace
@@ -68,20 +88,41 @@ std::shared_ptr<ucf::service::IAccountService> AccountViewModel::lockService() c
     return locator ? locator->getAccountService().lock() : nullptr;
 }
 
-std::vector<std::string> AccountViewModel::listLocalProfiles() const
+std::vector<AccountInfo> AccountViewModel::listAccounts() const
 {
-    if (const auto service = lockService())
+    const auto service = lockService();
+    if (!service)
     {
-        return service->listLocalProfiles();
+        return {};
     }
-    return {};
+
+    const auto accounts = service->listAccounts();
+    std::vector<AccountInfo> results;
+    results.reserve(accounts.size());
+    for (const auto& account : accounts)
+    {
+        results.push_back(toAccountInfo(account));
+    }
+    return results;
 }
 
-std::optional<std::string> AccountViewModel::createLocalProfile()
+std::optional<AccountInfo> AccountViewModel::getAccount(const std::string& userId) const
 {
     if (const auto service = lockService())
     {
-        return service->createLocalProfile();
+        if (const auto account = service->getAccount(userId))
+        {
+            return toAccountInfo(*account);
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<std::string> AccountViewModel::createProfile(const std::optional<std::string>& displayName)
+{
+    if (const auto service = lockService())
+    {
+        return service->createProfile(displayName);
     }
     return std::nullopt;
 }
@@ -100,24 +141,17 @@ void AccountViewModel::tryAutoLogin()
     service->tryAutoLogin();
 }
 
-AccountLoginResult AccountViewModel::loginLocalProfile(const std::string& profileId, bool remember)
+void AccountViewModel::login(const std::string& userId, bool remember, const std::string& requestId)
 {
     const auto service = lockService();
     if (!service)
     {
-        return AccountLoginResult::ServiceUnavailable;
+        fireNotification(&IAccountViewModelCallback::onLoginFinished, requestId, AccountLoginResult::ServiceUnavailable);
+        return;
     }
 
-    switch (service->loginLocalProfile(profileId, remember))
-    {
-    case ucf::service::LocalLoginResult::SignedIn:
-        return AccountLoginResult::SignedIn;
-    case ucf::service::LocalLoginResult::SignedInRememberFailed:
-        return AccountLoginResult::SignedInRememberFailed;
-    case ucf::service::LocalLoginResult::Failed:
-        return AccountLoginResult::Failed;
-    }
-    return AccountLoginResult::Failed;
+    service->registerCallback(shared_from_this());
+    service->login(userId, remember, requestId);
 }
 
 AccountLogoutResult AccountViewModel::logout()
@@ -159,6 +193,11 @@ std::optional<std::string> AccountViewModel::currentAccount() const
 void AccountViewModel::onAutoLoginEvent(ucf::service::AutoLoginEvent event)
 {
     fireNotification(&IAccountViewModelCallback::onAutoLoginEvent, accountAutoLoginEvent(event));
+}
+
+void AccountViewModel::onLoginFinished(const std::string& requestId, ucf::service::LoginResult result)
+{
+    fireNotification(&IAccountViewModelCallback::onLoginFinished, requestId, accountLoginResult(result));
 }
 
 void AccountViewModel::onUserSessionReady(const ucf::service::UserSession&)

@@ -29,6 +29,8 @@ using ucf::utilities::SystemUtils;
 
 const auto kProfileA = QStringLiteral("11111111-1111-4111-8111-111111111111");
 const auto kProfileB = QStringLiteral("22222222-2222-4222-8222-222222222222");
+const auto kUnnamedProfile = QStringLiteral("33333333-3333-4333-8333-333333333333");
+const auto kSharedDisplayName = QStringLiteral("Shared display name");
 std::atomic<int> rememberedAccountReads{0};
 bool testPassed = false;
 
@@ -166,7 +168,7 @@ private:
             if (++shown == 1)
             {
                 firstWindow = window;
-                firstShowChecking = !manual && !controller->property("autoLoginStarted").toBool();
+                firstShowChecking = !manual && !controller->property("signInStarted").toBool();
             }
             else
             {
@@ -190,8 +192,8 @@ void runLogoutScenario(OnboardingShowObserver& onboardingOrder)
     const auto onboarding = onboardingOrder.firstWindow;
     require(onboardingOrder.shown == 1 && onboardingOrder.firstShowChecking && onboarding && !onboarding->isVisible(),
             "A's auto-login must hide the original Onboarding window");
-    const auto* onboardingController = onboarding->property("controller").value<QObject*>();
-    require(onboardingController && onboardingController->property("autoLoginStarted").toBool() && rememberedAccountReads.load() == 1,
+    auto* onboardingController = onboarding->property("controller").value<QObject*>();
+    require(onboardingController && onboardingController->property("signInStarted").toBool() && rememberedAccountReads.load() == 1,
             "A's initial Onboarding check must start exactly one remembered account read");
     require(hasUserDatabase(kProfileA) && !hasUserDatabase(kProfileB),
             "Startup must open only A's database");
@@ -280,16 +282,35 @@ void runLogoutScenario(OnboardingShowObserver& onboardingOrder)
     require(onboardingOrder.shown == 2 && onboardingOrder.reusedWindow && onboardingOrder.manualBeforeMainClose
                 && onboarding == visibleWindow(u"OnboardingWindow"),
             "The original Onboarding must show in manual mode before A's main window closes");
-    require(!onboardingController->property("autoLoginStarted").toBool(), "Reopened Onboarding must show the manual form");
+    require(!onboardingController->property("signInStarted").toBool(), "Reopened Onboarding must show the manual form");
     require(onboardingOrder.gridCleared, "A's grid preview was not cleared before window handoff");
     require(!visibleWindow(u"MainWindow") && !hasUserDatabase(kProfileB),
             "Logout activated another account automatically");
     qInfo("Successful logout showed manual Onboarding first and closed A's previews");
 
+    require(QMetaObject::invokeMethod(onboardingController, "login",
+                Q_ARG(QString, QStringLiteral("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")), Q_ARG(bool, false))
+                && onboardingController->property("signInStarted").toBool() && !visibleWindow(u"MainWindow"),
+            "Manual login must wait for its completion event");
+    require(QTest::qWaitFor([&] {
+        return onboardingController->property("loginRequired").toBool()
+            && !onboardingController->property("message").toString().isEmpty();
+    }, 5'000) && !visibleWindow(u"MainWindow"), "Failed manual login must return to the same form");
+
     auto* picker = namedItem(onboarding, QStringLiteral("localProfilePicker"));
-    require(picker && picker->property("count").toInt() == 2, "The local account picker must list A and B");
+    require(picker && picker->property("count").toInt() == 3, "The account picker must list all three profiles");
+    picker->setProperty("currentIndex", 0);
+    require(picker->property("currentText").toString() == kSharedDisplayName
+                && picker->property("currentValue").toString() == kProfileA,
+            "A must display its name and keep its UUID as the selection value");
+    picker->setProperty("currentIndex", 2);
+    require(picker->property("currentText").toString() == kUnnamedProfile
+                && picker->property("currentValue").toString() == kUnnamedProfile,
+            "An unnamed account must display its UUID");
     picker->setProperty("currentIndex", 1);
-    require(picker->property("currentText").toString() == kProfileB, "Could not select profile B");
+    require(picker->property("currentText").toString() == kSharedDisplayName
+                && picker->property("currentValue").toString() == kProfileB,
+            "B must share A's display name but keep its own UUID");
     auto* remember = namedItem(onboarding, QStringLiteral("rememberLocalProfileCheckBox"));
     require(remember && !remember->property("checked").toBool(), "Remember must start unchecked");
     click(remember);
@@ -312,9 +333,87 @@ void runLogoutScenario(OnboardingShowObserver& onboardingOrder)
     require(QTest::qWaitFor([&] { return mainB.isNull() && visibleWindow(u"OnboardingWindow"); }, 5'000)
                 && onboardingOrder.shown == 3 && onboardingOrder.reusedWindow && onboardingOrder.manualBeforeMainClose,
             "A second logout must re-show the same manual Onboarding");
-    require(picker->property("currentText").toString() == kProfileA && !remember->property("checked").toBool(),
+    require(picker->property("currentValue").toString() == kProfileA && !remember->property("checked").toBool(),
             "Reopening Onboarding must reset the previous selection and Remember checkbox");
-    picker->setProperty("currentIndex", 1);
+
+    const auto clickProfileAction = [onboarding](const QString& name) {
+        auto* action = namedItem(onboarding, name);
+        require(action && action->isVisible(), "Expected a visible profile creation button");
+        auto* row = action->parentItem();
+        // Update the form and its button row before mapping the new button geometry.
+        row->parentItem()->ensurePolished();
+        row->ensurePolished();
+        click(action);
+    };
+    const auto openProfileEditor = [&] {
+        clickProfileAction(QStringLiteral("createLocalProfileButton"));
+        auto* field = namedItem(onboarding, QStringLiteral("profileDisplayNameField"));
+        require(field && field->isVisible() && field->property("text").toString().isEmpty(),
+                "Profile creation must start with an empty display name");
+        return field;
+    };
+    const auto waitForCreatedProfile = [&](int count) {
+        QString profileId;
+        require(QTest::qWaitFor([&] {
+            profileId = onboardingController->property("preferredProfileId").toString();
+            return !profileId.isEmpty() && picker->property("count").toInt() == count
+                && picker->property("currentValue").toString() == profileId;
+        }, 5'000), "The newly created profile must be selected by UUID");
+        require(visibleWindow(u"OnboardingWindow") == onboarding && !visibleWindow(u"MainWindow")
+                    && !hasUserDatabase(profileId),
+                "Creating a profile must leave it signed out with no user database");
+        return profileId;
+    };
+
+    auto* cancelledField = openProfileEditor();
+    cancelledField->setProperty("text", QStringLiteral("Discard this name"));
+    clickProfileAction(QStringLiteral("cancelCreateProfileButton"));
+    require(!cancelledField->isVisible() && picker->property("count").toInt() == 3
+                && picker->property("currentValue").toString() == kProfileA,
+            "Cancelling creation must preserve the profiles and selection");
+
+    openProfileEditor()->setProperty("text", QStringLiteral("   "));
+    clickProfileAction(QStringLiteral("confirmCreateProfileButton"));
+    const auto blankProfile = waitForCreatedProfile(4);
+    require(picker->property("currentText").toString() == blankProfile && blankProfile != kUnnamedProfile,
+            "Whitespace-only input must create a new unnamed profile with a UUID label");
+
+    const auto nameWithSpaces = QStringLiteral("  %1  ").arg(kSharedDisplayName);
+    QPointer nameField(openProfileEditor());
+    nameField->setProperty("text", nameWithSpaces);
+    executeOnSharedDatabase(R"(
+        CREATE TRIGGER RejectProfileCreation BEFORE INSERT ON LocalProfile
+        BEGIN
+            SELECT RAISE(ABORT, 'Injected profile creation failure');
+        END;
+    )");
+    clickProfileAction(QStringLiteral("confirmCreateProfileButton"));
+    require(nameField && nameField->isVisible() && nameField->property("text").toString() == nameWithSpaces
+                && !onboardingController->property("message").toString().isEmpty()
+                && picker->property("count").toInt() == 4 && picker->property("currentValue").toString() == blankProfile,
+            "A failed profile creation must retain the input and previous selection for retry");
+    executeOnSharedDatabase(R"(
+        DROP TRIGGER RejectProfileCreation;
+        CREATE TRIGGER RequireTrimmedDisplayName BEFORE INSERT ON LocalProfile
+        WHEN NEW.DisplayName IS NOT NULL AND NEW.DisplayName != trim(NEW.DisplayName)
+        BEGIN
+            SELECT RAISE(ABORT, 'Display name must be trimmed before storage');
+        END;
+    )");
+    clickProfileAction(QStringLiteral("confirmCreateProfileButton"));
+    const auto namedProfile = waitForCreatedProfile(5);
+    require(namedProfile != kProfileA && namedProfile != kProfileB && namedProfile != blankProfile
+                && picker->property("currentText").toString() == kSharedDisplayName,
+            "Creating a display name must trim whitespace and select the new UUID even when names match");
+
+    const auto profiles = onboardingController->property("profiles").toList();
+    const auto profileB = std::ranges::find_if(profiles, [](const QVariant& row) {
+        return row.toMap().value(QStringLiteral("userId")).toString() == kProfileB;
+    });
+    require(profileB != profiles.end()
+                && picker->setProperty("currentIndex", static_cast<int>(profileB - profiles.begin()))
+                && picker->property("currentValue").toString() == kProfileB,
+            "Could not select B by UUID after profile creation");
     click(namedItem(onboarding, QStringLiteral("localLoginButton")));
     require(QTest::qWaitFor([] { return visibleWindow(u"MainWindow") && !visibleWindow(u"OnboardingWindow"); }, 5'000),
             "B could not sign in again after the second logout");
@@ -366,11 +465,13 @@ int main(int argc, char* argv[])
 
         std::filesystem::create_directories(dataRoot() / "shared");
         executeOnSharedDatabase(QStringLiteral(R"(
-            CREATE TABLE LocalProfile (UserId TEXT PRIMARY KEY NOT NULL, AutoLoginAllowed INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE LocalProfile (UserId TEXT PRIMARY KEY NOT NULL, AutoLoginAllowed INTEGER NOT NULL DEFAULT 0,
+                DisplayName TEXT, Username TEXT);
             CREATE TABLE RememberedAccount (Slot TEXT PRIMARY KEY NOT NULL, UserId TEXT NOT NULL, AutoLoginEnabled INTEGER NOT NULL);
-            INSERT INTO LocalProfile VALUES ('%1', 1), ('%2', 0);
+            INSERT INTO LocalProfile (UserId, AutoLoginAllowed, DisplayName, Username)
+                VALUES ('%1', 1, '%4', 'account-a'), ('%2', 0, '%4', NULL), ('%3', 0, NULL, NULL);
             INSERT INTO RememberedAccount VALUES ('last', '%1', 1);
-        )").arg(kProfileA, kProfileB).toUtf8());
+        )").arg(kProfileA, kProfileB, kUnnamedProfile, kSharedDisplayName).toUtf8());
 
         // Watch the production SQLite connection, including work that drains during application shutdown.
         const auto installTrace = reinterpret_cast<void (*)()>(installRememberedAccountReadTrace);

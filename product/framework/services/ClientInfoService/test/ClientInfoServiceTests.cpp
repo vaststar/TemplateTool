@@ -123,7 +123,12 @@ class ClientInfoObserver final : public IClientInfoServiceCallback
 public:
     enum class Event { SharedDatabaseReady, ClientInfoReady };
 
-    explicit ClientInfoObserver(const ClientRuntime& runtime) : mRuntime(runtime) {}
+    explicit ClientInfoObserver(const ClientRuntime& runtime)
+        : mRuntime(runtime)
+        , mInitialLanguage(runtime.client->getApplicationLanguage())
+        , mInitialTheme(runtime.client->getCurrentThemeType())
+    {
+    }
 
     void onSharedDatabaseReady(const std::string& dbId) override
     {
@@ -131,6 +136,8 @@ public:
         CHECK(dbId == "shared");
         CHECK(mRuntime.warehouse->isDatabaseReady(dbId));
         CHECK_FALSE(mRuntime.client->isClientInfoReady());
+        CHECK(mRuntime.client->getApplicationLanguage() == mInitialLanguage);
+        CHECK(mRuntime.client->getCurrentThemeType() == mInitialTheme);
     }
 
     void onClientInfoReady() override
@@ -151,6 +158,8 @@ public:
 
 private:
     const ClientRuntime& mRuntime;
+    const model::LanguageType mInitialLanguage;
+    const model::ThemeType mInitialTheme;
 };
 
 } // namespace
@@ -182,8 +191,8 @@ TEST_CASE("ClientInfoService loads the shared SQLite database once", "[ClientInf
     runtime.client->registerCallback(observer);
     CHECK_FALSE(runtime.client->isClientInfoReady());
 
-    REQUIRE(runtime.client->initializeAppClient());
-    REQUIRE(runtime.client->initializeAppClient());
+    runtime.client->initializeAppClient();
+    runtime.client->initializeAppClient();
 
     const std::vector expected{Event::SharedDatabaseReady, Event::ClientInfoReady};
     CHECK(observer->events == expected);
@@ -208,17 +217,18 @@ TEST_CASE("ClientInfoService can retry opening the shared database after a failu
 
     const auto path = runtime.dataRoot() / "shared" / "shared_database.db";
     REQUIRE(std::filesystem::create_directories(path));
-    CHECK_FALSE(runtime.client->initializeAppClient());
+    runtime.client->initializeAppClient();
     CHECK_FALSE(runtime.client->isClientInfoReady());
     CHECK_FALSE(runtime.warehouse->isDatabaseReady("shared"));
     CHECK(observer->events.empty());
-    CHECK(observer->failures.empty());
+    const std::vector expectedFailures{ClientInfoLoadError::DbInitializationFailed};
+    CHECK(observer->failures == expectedFailures);
 
     REQUIRE(std::filesystem::remove(path));
-    REQUIRE(runtime.client->initializeAppClient());
+    runtime.client->initializeAppClient();
     const std::vector expected{Event::SharedDatabaseReady, Event::ClientInfoReady};
     CHECK(observer->events == expected);
-    CHECK(observer->failures.empty());
+    CHECK(observer->failures == expectedFailures);
 }
 
 TEST_CASE("Client and account storage prepare separate databases", "[ClientInfoService][Storage]")
@@ -243,7 +253,8 @@ TEST_CASE("Client and account storage prepare separate databases", "[ClientInfoS
     REQUIRE(warehouse->insertIntoDatabase("legacy", SettingsTable::TableName,
         {SettingsTable::KeyField, SettingsTable::ValField}, {{"Language", 2}}));
 
-    REQUIRE(runtime.client->initializeAppClient());
+    runtime.client->initializeAppClient();
+    REQUIRE(runtime.client->isClientInfoReady());
     CHECK_FALSE(warehouse->isDatabaseReady("test"));
     const AccountDBAccess accounts(runtime.core);
     const std::string userA = "00000000-0000-4000-8000-00000000000a";

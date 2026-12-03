@@ -11,13 +11,13 @@
 #include <ucf/services/ClientInfoService/IClientInfoServiceCallback.h>
 #include <ucf/utilities/NotificationHelper/NotificationHelper.h>
 
-#include "AccountAutoLoginNotificationSink.h"
+#include "AccountNotificationSink.h"
 
 namespace ucf::service {
 
 class AccountService final : public IAccountService,
                              public utilities::NotificationHelper<IAccountServiceCallback>,
-                             public IAccountAutoLoginNotificationSink,
+                             public IAccountNotificationSink,
                              public IClientInfoServiceCallback,
                              public framework::CoreFrameworkCallbackDefault,
                              public std::enable_shared_from_this<AccountService>
@@ -28,10 +28,11 @@ public:
 
     std::string getServiceName() const override;
     std::vector<ServiceDependency> dependencies() const override;
-    [[nodiscard]] std::vector<std::string> listLocalProfiles() const override;
-    [[nodiscard]] std::optional<std::string> createLocalProfile() override;
+    [[nodiscard]] std::vector<AccountInfo> listAccounts() const override;
+    [[nodiscard]] std::optional<AccountInfo> getAccount(const std::string& userId) const override;
+    [[nodiscard]] std::optional<std::string> createProfile(const std::optional<std::string>& displayName) override;
     void tryAutoLogin() override;
-    [[nodiscard]] LocalLoginResult loginLocalProfile(const std::string& userId, bool remember) override;
+    void login(const std::string& userId, bool remember, const std::string& requestId) override;
     [[nodiscard]] LogoutResult logout() override;
     [[nodiscard]] std::optional<UserSession> currentSession() const override;
 
@@ -40,7 +41,9 @@ private:
     void deinitService() override;
     void onCoreFrameworkExit() override;
     void onAutoLoginEvent(AutoLoginEvent event) override;
-    void onAutoLoginSessionReady(const UserSession& session) override;
+    void onLoginFinished(const std::string& requestId, LoginResult result) override;
+    void onUserSessionReady(const UserSession& session) override;
+    void onUserSessionEnded(const UserSession& session) override;
     void onSharedDatabaseReady(const std::string& sharedDbId) override;
     void onClientInfoReady() override {}
     void onClientThemeChanged(model::ThemeType) override {}

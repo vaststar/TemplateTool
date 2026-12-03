@@ -22,16 +22,18 @@ public:
     explicit AccountViewModel(commonHead::ICommonHeadFrameworkWptr commonHeadFramework);
 
     std::string getViewModelName() const override;
-    std::vector<std::string> listLocalProfiles() const override;
-    std::optional<std::string> createLocalProfile() override;
+    std::vector<AccountInfo> listAccounts() const override;
+    std::optional<AccountInfo> getAccount(const std::string& userId) const override;
+    std::optional<std::string> createProfile(const std::optional<std::string>& displayName) override;
     void tryAutoLogin() override;
-    AccountLoginResult loginLocalProfile(const std::string& profileId, bool remember) override;
+    void login(const std::string& userId, bool remember, const std::string& requestId) override;
     AccountLogoutResult logout() override;
     std::optional<std::string> currentAccount() const override;
 
 private:
     void init() override;
     void onAutoLoginEvent(ucf::service::AutoLoginEvent event) override;
+    void onLoginFinished(const std::string& requestId, ucf::service::LoginResult result) override;
     void onUserSessionReady(const ucf::service::UserSession&) override;
     void onUserSessionEnded(const ucf::service::UserSession&) override;
 

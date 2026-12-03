@@ -1,11 +1,13 @@
 #include "Onboarding/OnboardingController.h"
 
 #include <cstdlib>
+#include <optional>
 #include <utility>
 
 #include <QCoreApplication>
 #include <QThread>
 #include <QTimer>
+#include <QUuid>
 
 #include <UIEvents/UIAccountSessionEvents.h>
 #include <UIViewModelSignalBridge/emitters/AccountViewModelEmitter.h>
@@ -26,14 +28,14 @@ bool OnboardingController::loginRequired() const
     return mLoginStage == LoginStage::Manual;
 }
 
-bool OnboardingController::autoLoginStarted() const
+bool OnboardingController::signInStarted() const
 {
     return mLoginStage == LoginStage::SigningIn;
 }
 
-QStringList OnboardingController::profileIds() const
+QVariantList OnboardingController::profiles() const
 {
-    return mProfileIds;
+    return mProfiles;
 }
 
 QString OnboardingController::preferredProfileId() const
@@ -72,6 +74,8 @@ void OnboardingController::init()
         });
     connect(mAccountViewModelEmitter.get(), &AccountViewModelEmitter::signals_onAutoLoginEvent,
             this, &OnboardingController::onAutoLoginEvent, Qt::QueuedConnection);
+    connect(mAccountViewModelEmitter.get(), &AccountViewModelEmitter::signals_onLoginFinished,
+            this, &OnboardingController::onLoginFinished, Qt::QueuedConnection);
     mAccountViewModel->registerCallback(mAccountViewModelEmitter);
     mAccountViewModel->initViewModel();
     mAwaitingAutoLogin = true;
@@ -180,15 +184,34 @@ void OnboardingController::finishSignIn()
 
 void OnboardingController::refreshLoginProfiles(const QString& preferredProfileId)
 {
-    QStringList profiles;
-    for (const auto& profileId : mAccountViewModel->listLocalProfiles())
+    const auto accounts = mAccountViewModel->listAccounts();
+    QVariantList profiles;
+    profiles.reserve(accounts.size());
+    for (const auto& account : accounts)
     {
-        profiles.push_back(QString::fromStdString(profileId));
+        const auto userId = QString::fromStdString(account.userId);
+        auto label = userId;
+        for (const auto* field : {&account.displayName, &account.username, &account.email})
+        {
+            if (*field)
+            {
+                const auto text = QString::fromStdString(**field).trimmed();
+                if (!text.isEmpty())
+                {
+                    label = text;
+                    break;
+                }
+            }
+        }
+        profiles.push_back(QVariantMap{
+            {QStringLiteral("userId"), userId},
+            {QStringLiteral("label"), label},
+        });
     }
-    if (mProfileIds != profiles)
+    if (mProfiles != profiles)
     {
-        mProfileIds = std::move(profiles);
-        emit profileIdsChanged();
+        mProfiles = std::move(profiles);
+        emit profilesChanged();
     }
     if (mPreferredProfileId != preferredProfileId)
     {
@@ -197,13 +220,15 @@ void OnboardingController::refreshLoginProfiles(const QString& preferredProfileI
     }
 }
 
-void OnboardingController::createLocalProfile()
+void OnboardingController::createLocalProfile(const QString& displayName)
 {
-    if (!mAccountViewModel || mSignedIn)
+    if (!mAccountViewModel || mSignedIn || !loginRequired())
     {
         return;
     }
-    const auto profileId = mAccountViewModel->createLocalProfile();
+    const auto name = displayName.trimmed();
+    const auto profileId = mAccountViewModel->createProfile(
+        name.isEmpty() ? std::nullopt : std::optional{name.toStdString()});
     if (!profileId)
     {
         setMessage(tr("Could not create a local profile."));
@@ -214,18 +239,40 @@ void OnboardingController::createLocalProfile()
     setMessage({});
 }
 
+void OnboardingController::clearMessage()
+{
+    setMessage({});
+}
+
 void OnboardingController::login(const QString& profileId, bool remember)
 {
-    if (!mAccountViewModel || mSignedIn || profileId.isEmpty())
+    if (!mAccountViewModel || mSignedIn || !loginRequired() || profileId.isEmpty())
     {
         return;
     }
 
+    mPendingProfileId = profileId;
+    mPendingLoginRequestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    setLoginStage(LoginStage::SigningIn);
+    setMessage({});
+    mAccountViewModel->login(profileId.toStdString(), remember, mPendingLoginRequestId.toStdString());
+}
+
+void OnboardingController::onLoginFinished(const QString& requestId, commonHead::viewModels::AccountLoginResult result)
+{
+    if (mPendingLoginRequestId.isEmpty() || mPendingLoginRequestId != requestId)
+    {
+        return;
+    }
+
+    mPendingLoginRequestId.clear();
+    const auto profileId = std::exchange(mPendingProfileId, {});
     using commonHead::viewModels::AccountLoginResult;
-    const auto result = mAccountViewModel->loginLocalProfile(profileId.toStdString(), remember);
-    if (result != AccountLoginResult::SignedIn && result != AccountLoginResult::SignedInRememberFailed)
+    const bool signedIn = result == AccountLoginResult::SignedIn || result == AccountLoginResult::SignedInRememberFailed;
+    if (!signedIn || mAccountViewModel->currentAccount() != profileId.toStdString())
     {
         setMessage(tr("Could not sign in. Try again."));
+        setLoginStage(LoginStage::Manual);
         return;
     }
     if (result == AccountLoginResult::SignedInRememberFailed)

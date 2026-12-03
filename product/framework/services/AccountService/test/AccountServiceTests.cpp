@@ -31,6 +31,7 @@
 
 #include "AccountManager.h"
 #include "AccountTestAutoLogin.h"
+#include "AccountTestLogin.h"
 #include "AccountTestStorage.h"
 
 namespace {
@@ -40,6 +41,9 @@ using db::schema::RememberedAccountTable;
 using ucf::service::test::AutoLoginEvents;
 using ucf::service::test::checkAutoLoginEvents;
 using ucf::service::test::kAutoLoginTimeout;
+using ucf::service::test::LoginEvents;
+using ucf::service::test::loginAndWait;
+using ucf::service::test::nextLoginRequestId;
 using ucf::service::test::ScopedStorageRoot;
 using ucf::service::test::TemporaryDirectory;
 
@@ -359,13 +363,15 @@ TEST_CASE_METHOD(AccountFixture, "AccountService publishes no session when the u
 TEST_CASE_METHOD(AccountFixture, "AccountService runs one explicit restore on a worker", "[AccountService]")
 {
     std::atomic<bool> sessionReadyBeforeResult = false;
+    std::atomic<LogoutResult> logoutDuringReady = LogoutResult::NoSession;
     const auto service = impl::createAccountService(coreFramework);
     const auto observer = std::make_shared<SessionObserver>(warehouse);
     const std::weak_ptr<IAccountService> weakService = service;
-    observer->onReady = [weakService] {
+    observer->onReady = [weakService, &logoutDuringReady] {
         if (const auto account = weakService.lock())
         {
             account->tryAutoLogin();
+            logoutDuringReady = account->logout();
         }
     };
     service->registerCallback(observer);
@@ -398,7 +404,7 @@ TEST_CASE_METHOD(AccountFixture, "AccountService runs one explicit restore on a 
     CHECK(events->snapshot() == std::vector{AutoLoginEvent::Started});
     service->tryAutoLogin();
     CHECK(events->snapshot() == std::vector{AutoLoginEvent::Started});
-    CHECK(service->loginLocalProfile(kUserId, false) == LocalLoginResult::Failed);
+    CHECK(loginAndWait(*service, kUserId, false) == LoginResult::Failed);
     CHECK(service->logout() == LogoutResult::Busy);
     CHECK_FALSE(service->currentSession());
     CHECK_FALSE(warehouse->isDatabaseReady(kUserDbId));
@@ -408,6 +414,7 @@ TEST_CASE_METHOD(AccountFixture, "AccountService runs one explicit restore on a 
     REQUIRE(events->wait() == expected);
     CHECK(events->threadId() == worker);
     CHECK(sessionReadyBeforeResult.load());
+    CHECK(logoutDuringReady.load() == LogoutResult::Busy);
     CHECK(verification->calls.load() == 1);
     CHECK(verification->correctUser.load());
 
@@ -477,7 +484,8 @@ TEST_CASE_METHOD(AccountFixture, "AccountService resolves the warehouse and data
 
 TEST_CASE_METHOD(SharedDatabaseFixture, "A fresh shared database is ready with no remembered account", "[AccountService][Integration]")
 {
-    REQUIRE(clientInfo->initializeAppClient());
+    clientInfo->initializeAppClient();
+    REQUIRE(clientInfo->isClientInfoReady());
     checkAutoLoginEvents(*account, {AutoLoginEvent::NoRememberedAccount});
 
     CHECK(std::filesystem::is_regular_file(sharedPath));
@@ -505,8 +513,9 @@ TEST_CASE_METHOD(SharedDatabaseFixture, "AccountService explicitly restores one 
     CHECK(readyObserver->notifications == 0);
     CHECK_FALSE(account->currentSession());
 
-    REQUIRE(clientInfo->initializeAppClient());
-    REQUIRE(clientInfo->initializeAppClient());
+    clientInfo->initializeAppClient();
+    clientInfo->initializeAppClient();
+    REQUIRE(clientInfo->isClientInfoReady());
 
     CHECK(readyObserver->notifications == 1);
     CHECK(verification->calls.load() == 0);
@@ -530,17 +539,38 @@ TEST_CASE_METHOD(SharedDatabaseFixture, "AccountService explicitly restores one 
 TEST_CASE_METHOD(SharedDatabaseFixture, "Auto-login reports manual session transitions without publishing a second session",
                  "[AccountService][Integration]")
 {
-    REQUIRE(clientInfo->initializeAppClient());
-    const auto profile = account->createLocalProfile();
+    clientInfo->initializeAppClient();
+    REQUIRE(clientInfo->isClientInfoReady());
+    const auto profile = account->createProfile();
     REQUIRE(profile);
+    const auto requestId = nextLoginRequestId();
+    const auto overlappingRequestId = nextLoginRequestId();
+    const auto events = std::make_shared<LoginEvents>(*profile, requestId);
+    const auto overlappingEvents = std::make_shared<LoginEvents>(*profile, overlappingRequestId);
+    const auto overlappingAutoLogin = std::make_shared<AutoLoginEvents>();
+    account->registerCallback(events);
+    account->registerCallback(overlappingEvents);
+    account->registerCallback(overlappingAutoLogin);
     const std::weak_ptr<IAccountService> weakAccount = account;
-    sessionObserver->onReady = [weakAccount] {
+    sessionObserver->onReady = [weakAccount, userId = *profile, overlappingRequestId] {
         if (const auto current = weakAccount.lock())
         {
-            checkAutoLoginEvents(*current, {AutoLoginEvent::Busy});
+            current->tryAutoLogin();
+            current->login(userId, false, overlappingRequestId);
         }
     };
-    REQUIRE(account->loginLocalProfile(*profile, false) == LocalLoginResult::SignedIn);
+    account->login(*profile, false, requestId);
+    const auto completion = events->wait();
+    const auto overlappingCompletion = overlappingEvents->wait();
+    const auto autoLoginEvents = overlappingAutoLogin->wait();
+    account->unRegisterCallback(overlappingAutoLogin);
+    account->unRegisterCallback(overlappingEvents);
+    account->unRegisterCallback(events);
+    CHECK(overlappingCompletion.result == LoginResult::Failed);
+    CHECK(autoLoginEvents == std::vector{AutoLoginEvent::Busy});
+    REQUIRE(completion.result == LoginResult::SignedIn);
+    CHECK(completion.thread != std::this_thread::get_id());
+    CHECK(completion.sessionReady);
     checkAutoLoginEvents(*account, {AutoLoginEvent::AlreadySignedIn});
     CHECK(sessionObserver->sessions().size() == 1);
     CHECK(verification->calls.load() == 0);
@@ -550,7 +580,8 @@ TEST_CASE_METHOD(SharedDatabaseFixture, "A shared database open failure publishe
 {
     REQUIRE(std::ofstream(sharedPath.parent_path()).is_open());
 
-    CHECK_FALSE(clientInfo->initializeAppClient());
+    clientInfo->initializeAppClient();
+    CHECK_FALSE(clientInfo->isClientInfoReady());
     checkAutoLoginEvents(*account, {AutoLoginEvent::Failed});
     CHECK_FALSE(warehouse->isDatabaseReady(kSharedDbId));
     CHECK(readyObserver->notifications == 0);

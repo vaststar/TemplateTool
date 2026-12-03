@@ -1,12 +1,14 @@
 #pragma once
 
+#include <string>
+
 #include <ucf/services/ClientInfoService/ClientInfoTypes.h>
 #include <ucf/services/ClientInfoService/IClientInfoServiceCallback.h>
 
 namespace ucf::service {
 
-// Internal sink: ClientInfoModel invokes it after a state change; ClientInfoService
-// implements it and translates each event into the corresponding outward
+// ClientInfoManager and ClientInfoModel publish through this internal sink.
+// ClientInfoService translates each event into the corresponding outward
 // IClientInfoServiceCallback notification. Defining a separate sink (rather than
 // having the Model call NotificationHelper directly) keeps the Model free of
 // service-framework dependencies and makes it trivial to add new events:
@@ -15,6 +17,9 @@ class IClientInfoNotificationSink
 {
 public:
     virtual ~IClientInfoNotificationSink() = default;
+
+    // Fired once after opening the shared database and before loading settings.
+    virtual void onSharedDatabaseReady(const std::string& /*dbId*/) {}
 
     // Fired exactly once after language/theme have been populated from the DB.
     virtual void onClientInfoReady() {}

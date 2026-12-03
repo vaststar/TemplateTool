@@ -14,6 +14,15 @@
 namespace ucf::service {
 namespace {
 
+std::optional<std::string> readOptionalText(const model::DatabaseDataValue& value)
+{
+    if (value.isNull())
+    {
+        return std::nullopt;
+    }
+    return value.getStringValue();
+}
+
 std::optional<std::string> userDatabaseId(const std::string& userId)
 {
     // Keep one lowercase ID per directory, including on case-insensitive filesystems.
@@ -81,7 +90,24 @@ bool AccountDBAccess::loadAutoLoginUserId(std::optional<std::string>& candidate)
     return true;
 }
 
-std::vector<std::string> AccountDBAccess::listLocalProfiles() const
+std::vector<AccountInfo> AccountDBAccess::listAccounts() const
+{
+    auto accounts = readAccounts(std::nullopt);
+    std::ranges::sort(accounts, {}, &AccountInfo::userId);
+    return accounts;
+}
+
+std::optional<AccountInfo> AccountDBAccess::getAccount(const std::string& userId) const
+{
+    auto accounts = readAccounts(userId);
+    if (accounts.empty())
+    {
+        return std::nullopt;
+    }
+    return std::move(accounts.front());
+}
+
+std::vector<AccountInfo> AccountDBAccess::readAccounts(const std::optional<std::string>& userId) const
 {
     const auto sharedDbId = sharedDatabaseId();
     const auto warehouse = sharedDbId.empty() ? nullptr : getDataWarehouseService();
@@ -91,26 +117,38 @@ std::vector<std::string> AccountDBAccess::listLocalProfiles() const
     }
 
     using Table = db::schema::LocalProfileTable;
-    std::vector<std::string> profiles;
-    warehouse->fetchFromDatabase(sharedDbId, Table::TableName, {Table::UserIdField}, {},
-        [&profiles](const model::DatabaseDataRecords& rows) {
-            profiles.reserve(rows.size());
+    model::ListsOfWhereCondition conditions;
+    if (userId)
+    {
+        conditions = {{Table::UserIdField, *userId, model::DBOperatorType::Equal}};
+    }
+
+    std::vector<AccountInfo> accounts;
+    warehouse->fetchFromDatabase(sharedDbId, Table::TableName,
+        {Table::UserIdField, Table::DisplayNameField, Table::UsernameField, Table::EmailField}, conditions,
+        [&accounts](const model::DatabaseDataRecords& rows) {
+            accounts.reserve(rows.size());
             for (const auto& row : rows)
             {
-                profiles.push_back(row.getColumnData(Table::UserIdField).getStringValue());
+                accounts.push_back({
+                    row.getColumnData(Table::UserIdField).getStringValue(),
+                    readOptionalText(row.getColumnData(Table::DisplayNameField)),
+                    readOptionalText(row.getColumnData(Table::UsernameField)),
+                    readOptionalText(row.getColumnData(Table::EmailField))
+                });
             }
         });
-    std::ranges::sort(profiles);
-    return profiles;
+    return accounts;
 }
 
-bool AccountDBAccess::insertLocalProfile(const std::string& userId) const
+bool AccountDBAccess::insertProfile(const std::string& userId, const std::optional<std::string>& displayName) const
 {
     using Table = db::schema::LocalProfileTable;
     const auto sharedDbId = sharedDatabaseId();
     const auto warehouse = sharedDbId.empty() ? nullptr : getDataWarehouseService();
+    const auto name = displayName ? model::DatabaseDataValue{*displayName} : model::DatabaseDataValue{};
     return warehouse && warehouse->insertIntoDatabase(sharedDbId, Table::TableName,
-        {Table::UserIdField}, {{userId}});
+        {Table::UserIdField, Table::DisplayNameField}, {{userId, name}});
 }
 
 std::optional<bool> AccountDBAccess::loadLocalProfileRestorePermission(const std::string& userId) const

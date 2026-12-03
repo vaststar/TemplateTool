@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 
 namespace ucf::service {
@@ -14,7 +15,7 @@ enum class AutoLoginEvent
     Busy
 };
 
-enum class LocalLoginResult
+enum class LoginResult
 {
     Failed,
     SignedIn,
@@ -28,6 +29,16 @@ enum class LogoutResult
     Busy,
     RememberUpdateFailed,
     StorageReleaseFailed
+};
+
+struct AccountInfo
+{
+    std::string userId;
+    std::optional<std::string> displayName;
+    std::optional<std::string> username;
+    std::optional<std::string> email;
+
+    bool operator==(const AccountInfo&) const = default;
 };
 
 struct UserSession

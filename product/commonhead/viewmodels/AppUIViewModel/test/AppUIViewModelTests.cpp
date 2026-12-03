@@ -28,11 +28,13 @@
 #include <ucf/utilities/FilePathUtils/FilePathUtils.h>
 #include <ucf/utilities/NotificationHelper/NotificationHelper.h>
 
+#include "AccountTestLogin.h"
 #include "AccountTestStorage.h"
 
 namespace {
 
 using namespace ucf::service;
+using ucf::service::test::loginAndWait;
 using commonHead::viewModels::AccountAutoLoginEvent;
 
 class RecordingAppUIViewModelCallback final
@@ -202,9 +204,13 @@ class BusyAccountService final
 {
 public:
     std::string getServiceName() const override { return "BusyAccountService"; }
-    std::vector<std::string> listLocalProfiles() const override { return {}; }
-    std::optional<std::string> createLocalProfile() override { return std::nullopt; }
-    LocalLoginResult loginLocalProfile(const std::string&, bool) override { return LocalLoginResult::Failed; }
+    std::vector<AccountInfo> listAccounts() const override { return {}; }
+    std::optional<AccountInfo> getAccount(const std::string&) const override { return std::nullopt; }
+    std::optional<std::string> createProfile(const std::optional<std::string>&) override { return std::nullopt; }
+    void login(const std::string&, bool, const std::string& requestId) override
+    {
+        fireNotification(&IAccountServiceCallback::onLoginFinished, requestId, LoginResult::Failed);
+    }
     LogoutResult logout() override { return LogoutResult::NoSession; }
     std::optional<UserSession> currentSession() const override { return std::nullopt; }
 
@@ -250,6 +256,30 @@ TEST_CASE("AppUIViewModel reports initialization failure without a framework", "
     REQUIRE_NOTHROW(viewModel->unRegisterCallback(callback));
 }
 
+TEST_CASE("AppUIViewModel reports a shared database open failure once", "[AppUIViewModel][Startup][Integration]")
+{
+    const test::TemporaryDirectory storage;
+    const test::ScopedStorageRoot storageRoot{storage.path};
+    const AppRuntime runtime;
+    const auto dataRoot = ucf::utilities::FilePathUtils::pathFromUtf8(runtime.clientInfo->getAppDataStoragePath());
+    REQUIRE(std::filesystem::create_directories(dataRoot / "shared" / "shared_database.db"));
+
+    const auto commonHeadFramework = commonHead::ICommonHeadFramework::createInstance(runtime.core);
+    const auto viewModel = commonHead::viewModels::impl::createAppUIViewModel(commonHeadFramework);
+    const auto callback = std::make_shared<RecordingAppUIViewModelCallback>();
+    viewModel->registerCallback(callback);
+
+    viewModel->initViewModel();
+    REQUIRE(callback->failureCount == 1);
+    CHECK(callback->failureReason == "Shared database initialization failed");
+    CHECK_FALSE(runtime.warehouse->isDatabaseReady(kSharedDatabaseId));
+    CHECK_FALSE(runtime.clientInfo->isClientInfoReady());
+
+    runtime.clientInfo->initializeAppClient();
+    CHECK(callback->failureCount == 1);
+    CHECK(callback->readyCount == 0);
+}
+
 TEST_CASE("AccountViewModel restores a session when requested after shared configuration is ready",
           "[AppUIViewModel][Startup][Integration]")
 {
@@ -266,11 +296,12 @@ TEST_CASE("AccountViewModel restores a session when requested after shared confi
     std::filesystem::path userDbPath;
     {
         const AppRuntime first;
-        REQUIRE(first.clientInfo->initializeAppClient());
-        const auto userId = first.account->createLocalProfile();
+        first.clientInfo->initializeAppClient();
+        REQUIRE(first.warehouse->isDatabaseReady(kSharedDatabaseId));
+        const auto userId = first.account->createProfile();
         REQUIRE(userId);
-        REQUIRE(first.account->loginLocalProfile(*userId, scenario != StartupScenario::NotRemembered)
-                == LocalLoginResult::SignedIn);
+        REQUIRE(loginAndWait(*first.account, *userId, scenario != StartupScenario::NotRemembered)
+                == LoginResult::SignedIn);
         originalSession = first.account->currentSession();
         REQUIRE(originalSession);
         REQUIRE(first.warehouse->insertIntoDatabase(kSharedDatabaseId, SettingsTable::TableName,

@@ -7,7 +7,7 @@ else()
 endif()
 
 set(account_service_sources
-    src/AccountAutoLoginNotificationSink.h
+    src/AccountNotificationSink.h
     src/AccountDBAccess.h
     src/AccountDBAccess.cpp
     src/AccountManager.h

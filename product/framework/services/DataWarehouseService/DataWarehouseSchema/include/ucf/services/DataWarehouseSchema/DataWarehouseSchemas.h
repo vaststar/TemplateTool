@@ -115,6 +115,9 @@ struct DATA_WAREHOUSE_SCHEMA_API LocalProfileTable: public ucf::service::model::
     static constexpr auto TableName = "LocalProfile";
     static constexpr auto UserIdField = "UserId";
     static constexpr auto AutoLoginAllowedField = "AutoLoginAllowed";
+    static constexpr auto DisplayNameField = "DisplayName";
+    static constexpr auto UsernameField = "Username";
+    static constexpr auto EmailField = "Email";
 };
 
 struct DATA_WAREHOUSE_SCHEMA_API ScreenshotSettingsTable: public ucf::service::model::DBTableModel
