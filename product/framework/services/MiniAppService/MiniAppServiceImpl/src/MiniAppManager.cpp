@@ -1,57 +1,36 @@
 #include "MiniAppManager.h"
 
-#include <filesystem>
-#include <fstream>
-#include <sstream>
-#include <system_error>
+#include <utility>
+#include <variant>
 
 #include <ucf/CoreFramework/ICoreFramework.h>
+#include <ucf/services/AccountService/IAccountService.h>
 #include <ucf/services/ClientInfoService/IClientInfoService.h>
-#include <ucf/utilities/FilePathUtils/FilePathUtils.h>
-#include <ucf/utilities/JsonUtils/JsonValue.h>
+#include <ucf/utilities/UUIDUtils/UUIDUtils.h>
 
 #include "MiniAppServiceLogger.h"
-
-namespace fs = std::filesystem;
 
 namespace ucf::service {
 
 namespace {
-constexpr auto kManifestFileName = "manifest.json";
-
-std::string readFileUtf8(const fs::path& file)
+std::string currentPlatform()
 {
-    std::ifstream in(file, std::ios::binary);
-    if (!in)
-    {
-        return {};
-    }
-    std::ostringstream ss;
-    ss << in.rdbuf();
-    return ss.str();
+#if defined(__APPLE__)
+    return "macos";
+#elif defined(_WIN32)
+    return "windows";
+#elif defined(__linux__)
+    return "linux";
+#else
+    return "unknown";
+#endif
 }
 
-// Reject icon paths that are empty, absolute, or escape the package directory.
-bool isSafeRelativeIcon(const std::string& icon)
+bool sameSession(const UserSession& left, const UserSession& right)
 {
-    if (icon.empty())
-    {
-        return false;
-    }
-    const fs::path rel = ucf::utilities::FilePathUtils::pathFromUtf8(icon);
-    if (rel.is_absolute())
-    {
-        return false;
-    }
-    for (const auto& part : rel)
-    {
-        if (part == "..")
-        {
-            return false;
-        }
-    }
-    return true;
+    return left.sessionId == right.sessionId && left.userId == right.userId && left.dbId == right.dbId;
 }
+
 } // namespace
 
 /////////////////////////////////////////////////////////////////////////////////////
@@ -60,6 +39,7 @@ bool isSafeRelativeIcon(const std::string& icon)
 
 MiniAppManager::MiniAppManager(ucf::framework::ICoreFrameworkWPtr coreFramework)
     : mCoreFrameworkWPtr(coreFramework)
+    , mMiniAppModel(std::make_unique<MiniAppModel>())
 {
     SERVICE_LOG_DEBUG("MiniAppManager constructed, address: " << this);
 }
@@ -69,160 +49,93 @@ MiniAppManager::~MiniAppManager()
     SERVICE_LOG_DEBUG("MiniAppManager destroying, address: " << this);
 }
 
-std::string MiniAppManager::packagesRoot() const
+std::shared_ptr<IClientInfoService> MiniAppManager::lockClientInfoService() const
 {
-    if (auto coreFramework = mCoreFrameworkWPtr.lock())
+    if (const auto core = mCoreFrameworkWPtr.lock())
     {
-        if (auto clientInfoService = coreFramework->getService<ucf::service::IClientInfoService>().lock())
-        {
-            return clientInfoService->getMiniAppPackageStoragePath();
-        }
+        return core->getService<IClientInfoService>().lock();
     }
-    SERVICE_LOG_WARN("packagesRoot unavailable: ClientInfoService not ready");
-    return {};
+    return nullptr;
 }
 
-std::string MiniAppManager::storageRoot() const
+std::string MiniAppManager::appDataRoot() const
 {
-    if (auto coreFramework = mCoreFrameworkWPtr.lock())
-    {
-        if (auto clientInfoService = coreFramework->getService<ucf::service::IClientInfoService>().lock())
-        {
-            return clientInfoService->getMiniAppDataStoragePath();
-        }
-    }
-    SERVICE_LOG_WARN("storageRoot unavailable: ClientInfoService not ready");
-    return {};
+    const auto clientInfo = lockClientInfoService();
+    return clientInfo ? clientInfo->getAppDataStoragePath() : std::string{};
 }
 
-std::string MiniAppManager::cacheRoot() const
+std::optional<UserSession> MiniAppManager::accountSession() const
 {
-    if (auto coreFramework = mCoreFrameworkWPtr.lock())
+    if (const auto core = mCoreFrameworkWPtr.lock())
     {
-        if (auto clientInfoService = coreFramework->getService<ucf::service::IClientInfoService>().lock())
+        if (const auto account = core->getService<IAccountService>().lock())
         {
-            return clientInfoService->getMiniAppCacheStoragePath();
+            return account->currentSession();
         }
     }
-    SERVICE_LOG_WARN("cacheRoot unavailable: ClientInfoService not ready");
-    return {};
+    return std::nullopt;
 }
 
-std::optional<model::MiniAppManifest> MiniAppManager::loadManifest(
-    const std::string& packageDir, const std::string& expectedId) const
+void MiniAppManager::activate()
 {
-    const fs::path manifestPath =
-        ucf::utilities::FilePathUtils::joinPaths(ucf::utilities::FilePathUtils::pathFromUtf8(packageDir), kManifestFileName);
+    std::lock_guard lock(mMutex);
+    mAccountCallbacksEnabled = true;
+}
 
-    std::error_code ec;
-    if (!fs::exists(manifestPath, ec) || ec)
+void MiniAppManager::deactivate()
+{
+    std::lock_guard lock(mMutex);
+    mAccountCallbacksEnabled = false;
+    mSession.reset();
+}
+
+void MiniAppManager::onUserSessionReady(const UserSession& session)
+{
+    std::lock_guard lock(mMutex);
+    if (!mAccountCallbacksEnabled || mSession || session.sessionId.empty() || session.dbId.empty()
+        || !utilities::UUIDUtils::isValidUUID(session.userId))
     {
-        SERVICE_LOG_WARN("Skip package '" << expectedId << "': missing manifest.json");
-        return std::nullopt;
+        return;
     }
-
-    const std::string content = readFileUtf8(manifestPath);
-    if (content.empty())
+    if (const auto current = accountSession(); current && sameSession(*current, session))
     {
-        SERVICE_LOG_WARN("Skip package '" << expectedId << "': manifest.json is empty or unreadable");
-        return std::nullopt;
+        mSession = session;
     }
+}
 
-    const auto json = ucf::utilities::JsonValue::parse(content);
-    if (!json.isObject())
+bool MiniAppManager::onUserSessionEnded(const UserSession& session)
+{
+    std::lock_guard lock(mMutex);
+    if (!mSession || !sameSession(*mSession, session))
     {
-        SERVICE_LOG_WARN("Skip package '" << expectedId << "': manifest.json is not a JSON object");
-        return std::nullopt;
+        return false;
     }
+    mSession.reset();
+    return true;
+}
 
-    model::MiniAppManifest manifest;
-    manifest.id          = json.get("id").asString().value_or("");
-    manifest.name        = json.get("name").asString().value_or("");
-    manifest.version     = json.get("version").asString().value_or("");
-    manifest.description = json.get("description").asString().value_or("");
-    manifest.entry       = json.get("entry").asString().value_or("");
-    manifest.icon        = json.get("icon").asString().value_or("");
-
-    const auto permissions = json.get("permissions");
-    if (permissions.isArray())
+std::optional<UserSession> MiniAppManager::selectedSession() const
+{
+    std::lock_guard lock(mMutex);
+    if (mSession)
     {
-        for (const auto& permission : permissions)
+        if (const auto current = accountSession(); current && sameSession(*current, *mSession))
         {
-            if (auto value = permission.asString())
-            {
-                manifest.permissions.push_back(*value);
-            }
+            return mSession;
         }
     }
+    return std::nullopt;
+}
 
-    // Validation: required fields present, and id must match the directory name
-    // to guarantee the appId namespace is the sandbox boundary.
-    if (manifest.id.empty() || manifest.name.empty() || manifest.version.empty())
-    {
-        SERVICE_LOG_WARN("Skip package '" << expectedId << "': missing required field(s) id/name/version");
-        return std::nullopt;
-    }
-    if (manifest.id != expectedId)
-    {
-        SERVICE_LOG_WARN("Skip package '" << expectedId << "': manifest id '" << manifest.id
-                                          << "' does not match directory name");
-        return std::nullopt;
-    }
-
-    SERVICE_LOG_INFO(
-        "Mini-app manifest loaded, name: "
-        << manifest.name
-        << ", id: "
-        << manifest.id
-        << ", version: "
-        << manifest.version);
-    return manifest;
+bool MiniAppManager::isRuntimeSessionCurrent(const std::string& sessionId) const
+{
+    const auto session = selectedSession();
+    return session && session->sessionId == sessionId;
 }
 
 void MiniAppManager::rescan()
 {
-    const std::string root = packagesRoot();
-
-    std::vector<model::MiniAppManifest> scanned;
-    if (!root.empty())
-    {
-        const fs::path rootPath = ucf::utilities::FilePathUtils::pathFromUtf8(root);
-        std::error_code ec;
-        if (fs::exists(rootPath, ec) && fs::is_directory(rootPath, ec))
-        {
-            for (const auto& entry : fs::directory_iterator(rootPath, ec))
-            {
-                if (ec)
-                {
-                    SERVICE_LOG_WARN("rescan: error iterating packages root: " << ec.message());
-                    break;
-                }
-                if (!entry.is_directory(ec) || ec)
-                {
-                    continue;
-                }
-                const std::string id = ucf::utilities::FilePathUtils::utf8FromPath(entry.path().filename());
-                const std::string packageDir = ucf::utilities::FilePathUtils::utf8FromPath(entry.path());
-                if (auto manifest = loadManifest(packageDir, id))
-                {
-                    scanned.push_back(std::move(*manifest));
-                }
-            }
-        }
-    }
-
-    {
-        std::lock_guard lock(mMutex);
-        mInstalledApps = std::move(scanned);
-        std::ostringstream names;
-        for (const auto& app : mInstalledApps)
-        {
-            names << (names.tellp() > 0 ? ", " : "") << app.name << "(" << app.id << ")";
-        }
-        SERVICE_LOG_INFO("rescan: " << mInstalledApps.size() << " installed mini-app(s): ["
-                                    << names.str() << "]");
-    }
-
+    mMiniAppModel->rescan(appDataRoot());
     mReady.store(true);
     notifySink(&IMiniAppNotificationSink::onMiniAppServiceReady);
 }
@@ -234,242 +147,117 @@ bool MiniAppManager::isReady() const
 
 std::vector<model::MiniAppManifest> MiniAppManager::listInstalledApps() const
 {
-    std::lock_guard lock(mMutex);
-    return mInstalledApps;
+    return mMiniAppModel->listInstalledApps();
 }
 
 std::optional<model::MiniAppManifest> MiniAppManager::getApp(const std::string& id) const
 {
-    std::lock_guard lock(mMutex);
-    for (const auto& app : mInstalledApps)
-    {
-        if (app.id == id)
-        {
-            return app;
-        }
-    }
-    return std::nullopt;
+    return mMiniAppModel->getApp(id);
 }
 
 void MiniAppManager::installFromDirectory(const std::string& sourceDirectory)
 {
-    SERVICE_LOG_INFO("install: source directory: " << sourceDirectory);
-    if (sourceDirectory.empty())
+    const auto result = mMiniAppModel->installFromDirectory(appDataRoot(), sourceDirectory);
+    if (const auto* app = std::get_if<model::MiniAppManifest>(&result))
     {
-        SERVICE_LOG_ERROR("install failed: empty source directory");
-        notifySink(&IMiniAppNotificationSink::onMiniAppInstallFailed, MiniAppInstallError::SourceNotFound);
+        notifySink(&IMiniAppNotificationSink::onMiniAppInstalled, *app);
         return;
     }
-
-    const fs::path srcPath = ucf::utilities::FilePathUtils::pathFromUtf8(sourceDirectory);
-    std::error_code ec;
-    if (!fs::exists(srcPath, ec) || !fs::is_directory(srcPath, ec) || ec)
-    {
-        SERVICE_LOG_ERROR("install failed: source directory does not exist: " << sourceDirectory);
-        notifySink(&IMiniAppNotificationSink::onMiniAppInstallFailed, MiniAppInstallError::SourceNotFound);
-        return;
-    }
-
-    const std::string srcId = ucf::utilities::FilePathUtils::utf8FromPath(srcPath.filename());
-    const auto manifest = loadManifest(sourceDirectory, srcId);
-    if (!manifest)
-    {
-        SERVICE_LOG_ERROR("install failed: invalid manifest in source directory: " << sourceDirectory);
-        notifySink(&IMiniAppNotificationSink::onMiniAppInstallFailed, MiniAppInstallError::InvalidManifest);
-        return;
-    }
-
-    const std::string root = packagesRoot();
-    if (root.empty())
-    {
-        SERVICE_LOG_ERROR("install failed: packages root unavailable");
-        notifySink(&IMiniAppNotificationSink::onMiniAppInstallFailed, MiniAppInstallError::StorageUnavailable);
-        return;
-    }
-    if (!ucf::utilities::FilePathUtils::EnsureDirectoryExists(ucf::utilities::FilePathUtils::pathFromUtf8(root)))
-    {
-        SERVICE_LOG_ERROR("install failed: cannot create packages root: " << root);
-        notifySink(&IMiniAppNotificationSink::onMiniAppInstallFailed, MiniAppInstallError::StorageUnavailable);
-        return;
-    }
-
-    const fs::path destPath =
-        ucf::utilities::FilePathUtils::joinPaths(ucf::utilities::FilePathUtils::pathFromUtf8(root), manifest->id);
-    if (fs::exists(destPath, ec))
-    {
-        SERVICE_LOG_ERROR("install failed: app already installed: '" << manifest->name
-                                                                     << "' (id:" << manifest->id << ")");
-        notifySink(&IMiniAppNotificationSink::onMiniAppInstallFailed, MiniAppInstallError::AlreadyInstalled);
-        return;
-    }
-
-    fs::copy(srcPath, destPath, fs::copy_options::recursive, ec);
-    if (ec)
-    {
-        SERVICE_LOG_ERROR("install failed: copy error for '" << manifest->name << "' (id:" << manifest->id
-                                                             << "): " << ec.message());
-        fs::remove_all(destPath, ec);
-        notifySink(&IMiniAppNotificationSink::onMiniAppInstallFailed, MiniAppInstallError::CopyFailed);
-        return;
-    }
-
-    {
-        std::lock_guard lock(mMutex);
-        mInstalledApps.push_back(*manifest);
-    }
-
-    SERVICE_LOG_INFO("installed mini-app '" << manifest->name << "' (id:" << manifest->id
-                                            << ", version:" << manifest->version << ")");
-    notifySink(&IMiniAppNotificationSink::onMiniAppInstalled, *manifest);
+    notifySink(&IMiniAppNotificationSink::onMiniAppInstallFailed, std::get<MiniAppInstallError>(result));
 }
 
 void MiniAppManager::uninstall(const std::string& id)
 {
-    if (id.empty())
+    if (const auto error = mMiniAppModel->uninstall(appDataRoot(), id))
     {
-        SERVICE_LOG_ERROR("uninstall failed: empty id");
-        notifySink(&IMiniAppNotificationSink::onMiniAppUninstallFailed, MiniAppUninstallError::NotInstalled);
+        notifySink(&IMiniAppNotificationSink::onMiniAppUninstallFailed, *error);
         return;
     }
-    const auto app = getApp(id);
-    if (!app)
-    {
-        SERVICE_LOG_WARN("uninstall: app not installed: " << id);
-        notifySink(&IMiniAppNotificationSink::onMiniAppUninstallFailed, MiniAppUninstallError::NotInstalled);
-        return;
-    }
-    const std::string appName = app->name;
-    SERVICE_LOG_INFO("uninstall: '" << appName << "' (id:" << id << ")");
-
-    std::error_code ec;
-
-    // The package directory is the source of truth for "installed"; if it
-    // cannot be removed the app is still installed, so treat this as failure.
-    const std::string packageDir = getAppPackageDir(id);
-    if (!packageDir.empty())
-    {
-        const fs::path path = ucf::utilities::FilePathUtils::pathFromUtf8(packageDir);
-        if (fs::exists(path, ec))
-        {
-            fs::remove_all(path, ec);
-            if (ec)
-            {
-                SERVICE_LOG_ERROR("uninstall: failed to remove package dir '" << packageDir
-                                                                              << "': " << ec.message());
-                notifySink(&IMiniAppNotificationSink::onMiniAppUninstallFailed, MiniAppUninstallError::RemoveFailed);
-                return;
-            }
-        }
-    }
-
-    // Storage and cache are best-effort: their removal failing does not keep
-    // the app installed, so only log and continue.
-    for (const std::string& dir : {getAppStorageDir(id), getAppCacheDir(id)})
-    {
-        if (dir.empty())
-        {
-            continue;
-        }
-        const fs::path path = ucf::utilities::FilePathUtils::pathFromUtf8(dir);
-        if (fs::exists(path, ec))
-        {
-            fs::remove_all(path, ec);
-            if (ec)
-            {
-                SERVICE_LOG_WARN("uninstall: failed to remove '" << dir << "': " << ec.message());
-            }
-        }
-    }
-
-    {
-        std::lock_guard lock(mMutex);
-        std::erase_if(mInstalledApps, [&id](const model::MiniAppManifest& app) { return app.id == id; });
-    }
-
-    SERVICE_LOG_INFO("uninstalled mini-app '" << appName << "' (id:" << id << ")");
     notifySink(&IMiniAppNotificationSink::onMiniAppUninstalled, id);
 }
 
 std::string MiniAppManager::getAppPackageDir(const std::string& id) const
 {
-    if (id.empty())
-    {
-        return {};
-    }
-    const std::string root = packagesRoot();
-    if (root.empty())
-    {
-        return {};
-    }
-    return ucf::utilities::FilePathUtils::utf8FromPath(
-        ucf::utilities::FilePathUtils::joinPaths(ucf::utilities::FilePathUtils::pathFromUtf8(root), id));
+    return mMiniAppModel->getAppPackageDir(appDataRoot(), id);
 }
 
 std::string MiniAppManager::getAppStorageDir(const std::string& id) const
 {
-    if (id.empty())
-    {
-        return {};
-    }
-    const std::string root = storageRoot();
-    if (root.empty())
-    {
-        return {};
-    }
-    const fs::path path =
-        ucf::utilities::FilePathUtils::joinPaths(ucf::utilities::FilePathUtils::pathFromUtf8(root), id);
-    // create_directories (not EnsureDirectoryExists): a dotted id would be
-    // mistaken for a filename with an extension.
-    std::error_code ec;
-    fs::create_directories(path, ec);
-    return ucf::utilities::FilePathUtils::utf8FromPath(path);
+    return accountAppDirectory(id, MiniAppModel::DirectoryKind::Storage);
 }
 
 std::string MiniAppManager::getAppCacheDir(const std::string& id) const
 {
-    if (id.empty())
+    return accountAppDirectory(id, MiniAppModel::DirectoryKind::Cache);
+}
+
+std::string MiniAppManager::accountAppDirectory(const std::string& id, MiniAppModel::DirectoryKind kind) const
+{
+    const auto session = selectedSession();
+    if (!session)
     {
         return {};
     }
-    const std::string root = cacheRoot();
-    if (root.empty())
+    const auto clientInfo = lockClientInfoService();
+    if (!clientInfo)
     {
         return {};
     }
-    const fs::path path =
-        ucf::utilities::FilePathUtils::joinPaths(ucf::utilities::FilePathUtils::pathFromUtf8(root), id);
-    // create_directories (not EnsureDirectoryExists): a dotted id would be
-    // mistaken for a filename with an extension.
-    std::error_code ec;
-    fs::create_directories(path, ec);
-    return ucf::utilities::FilePathUtils::utf8FromPath(path);
+
+    const auto root = kind == MiniAppModel::DirectoryKind::Cache
+        ? clientInfo->getAppCacheStoragePath() : clientInfo->getAppDataStoragePath();
+    auto directory = mMiniAppModel->prepareAccountDirectory(root, session->userId, id, kind);
+    if (!directory.empty() && !isRuntimeSessionCurrent(session->sessionId))
+    {
+        return {};
+    }
+    return directory;
+}
+
+std::optional<MiniAppLaunchContext> MiniAppManager::prepareLaunch(const std::string& appId) const
+{
+    const auto session = selectedSession();
+    if (!session)
+    {
+        return std::nullopt;
+    }
+    const auto clientInfo = lockClientInfoService();
+    if (!clientInfo)
+    {
+        return std::nullopt;
+    }
+
+    const auto root = clientInfo->getAppDataStoragePath();
+    auto package = mMiniAppModel->resolveInstalledPackage(root, appId);
+    if (!package)
+    {
+        return std::nullopt;
+    }
+    auto hostAppVersion = clientInfo->getApplicationVersion().toString();
+    auto webViewDataFolder = mMiniAppModel->prepareAccountDirectory(
+        root, session->userId, appId, MiniAppModel::DirectoryKind::WebView);
+    if (webViewDataFolder.empty() || !isRuntimeSessionCurrent(session->sessionId))
+    {
+        return std::nullopt;
+    }
+
+    const auto& app = package->manifest;
+    return MiniAppLaunchContext{
+        .appId = app.id,
+        .appName = app.name,
+        .entry = app.entry.empty() ? "index.html" : app.entry,
+        .packageDir = std::move(package->directory),
+        .webViewDataFolder = std::move(webViewDataFolder),
+        .permissions = app.permissions,
+        .sessionId = session->sessionId,
+        .hostAppVersion = std::move(hostAppVersion),
+        .platform = currentPlatform(),
+    };
 }
 
 std::string MiniAppManager::getAppIconPath(const std::string& id) const
 {
-    const auto app = getApp(id);
-    if (!app || !isSafeRelativeIcon(app->icon))
-    {
-        return {};
-    }
-
-    const std::string packageDir = getAppPackageDir(id);
-    if (packageDir.empty())
-    {
-        return {};
-    }
-
-    const fs::path iconPath = ucf::utilities::FilePathUtils::joinPaths(
-        ucf::utilities::FilePathUtils::pathFromUtf8(packageDir), app->icon);
-
-    std::error_code ec;
-    if (!fs::exists(iconPath, ec) || !fs::is_regular_file(iconPath, ec) || ec)
-    {
-        SERVICE_LOG_WARN("getAppIconPath: icon file missing for '" << app->name << "' (id:" << id
-                                                                   << "): " << app->icon);
-        return {};
-    }
-    return ucf::utilities::FilePathUtils::utf8FromPath(iconPath);
+    return mMiniAppModel->getAppIconPath(appDataRoot(), id);
 }
 
 /////////////////////////////////////////////////////////////////////////////////////

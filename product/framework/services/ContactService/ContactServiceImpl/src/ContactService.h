@@ -9,7 +9,6 @@
 #include <ucf/services/AccountService/IAccountServiceCallback.h>
 #include <ucf/services/ContactService/IContactService.h>
 #include <ucf/services/ContactService/ContactServiceImplExport.h>
-#include <ucf/services/DataWarehouseService/IDataWarehouseServiceCallback.h>
 
 #include "ContactNotificationSink.h"
 
@@ -19,7 +18,6 @@ class CONTACT_SERVICE_IMPL_API ContactService final
     : public virtual IContactService
     , public virtual ucf::utilities::NotificationHelper<IContactServiceCallback>
     , public ucf::framework::CoreFrameworkCallbackDefault
-    , public ucf::service::IDataWarehouseServiceCallback
     , public IAccountServiceCallback
     , public IContactNotificationSink
     , public std::enable_shared_from_this<ContactService>
@@ -40,9 +38,6 @@ public:
     // ICoreFrameworkCallback
     virtual void onServiceInitialized() override;
     virtual void onCoreFrameworkExit() override;
-
-    // IDataWarehouseServiceCallback
-    virtual void OnDatabaseInitialized(const std::string& dbId) override;
 
     // IContactService - Read
     virtual model::PersonContactArray   getPersonContactList() const override;

@@ -6,7 +6,6 @@
 #include <ucf/services/ClientInfoService/IClientInfoService.h>
 
 #include "AccountManager.h"
-#include "AccountModel.h"
 
 namespace ucf::service {
 
@@ -15,13 +14,13 @@ class AccountService::DataPrivate
 public:
     explicit DataPrivate(framework::ICoreFrameworkWPtr coreFramework)
         : mCoreFrameworkWPtr(coreFramework)
-        , mAccountManager(std::move(coreFramework))
+        , mAccountManager(std::make_shared<AccountManager>(std::move(coreFramework)))
     {
     }
 
     const framework::ICoreFrameworkWPtr mCoreFrameworkWPtr;
     std::weak_ptr<IClientInfoService> mClientInfoService;
-    AccountManager mAccountManager;
+    const std::shared_ptr<AccountManager> mAccountManager;
 };
 
 namespace impl {
@@ -52,50 +51,71 @@ std::vector<ServiceDependency> AccountService::dependencies() const
 
 void AccountService::initService()
 {
+    const auto self = shared_from_this();
+    mDataPrivate->mAccountManager->setAutoLoginNotificationSink(self);
     if (const auto coreFramework = mDataPrivate->mCoreFrameworkWPtr.lock())
     {
+        coreFramework->registerCallback(self);
         mDataPrivate->mClientInfoService = coreFramework->getService<IClientInfoService>();
         if (const auto clientInfoService = mDataPrivate->mClientInfoService.lock())
         {
-            clientInfoService->registerCallback(shared_from_this());
+            clientInfoService->registerCallback(self);
         }
     }
 }
 
 void AccountService::deinitService()
 {
+    mDataPrivate->mAccountManager->stopAutoLoginWorker();
+    if (const auto coreFramework = mDataPrivate->mCoreFrameworkWPtr.lock())
+    {
+        coreFramework->unRegisterCallback(shared_from_this());
+    }
     if (const auto clientInfoService = mDataPrivate->mClientInfoService.lock())
     {
         clientInfoService->unRegisterCallback(shared_from_this());
     }
 }
 
+void AccountService::onCoreFrameworkExit()
+{
+    // Drain before the framework starts tearing down session consumers and storage.
+    mDataPrivate->mAccountManager->stopAutoLoginWorker();
+}
+
 void AccountService::onSharedDatabaseReady(const std::string& sharedDbId)
 {
-    auto& manager = mDataPrivate->mAccountManager;
-    if (!manager.getAccountModel().bindSharedDatabase(sharedDbId))
-    {
-        return;
-    }
-    const auto transition = manager.tryBeginSessionTransition();
-    if (!transition)
-    {
-        return;
-    }
-    if (const auto session = manager.restoreSession())
-    {
-        fireNotification(&IAccountServiceCallback::onUserSessionReady, *session);
-    }
+    mDataPrivate->mAccountManager->bindSharedDatabase(sharedDbId);
+}
+
+std::vector<std::string> AccountService::listLocalProfiles() const
+{
+    return mDataPrivate->mAccountManager->listLocalProfiles();
 }
 
 std::optional<std::string> AccountService::createLocalProfile()
 {
-    return mDataPrivate->mAccountManager.createLocalProfile();
+    return mDataPrivate->mAccountManager->createLocalProfile();
+}
+
+void AccountService::tryAutoLogin()
+{
+    mDataPrivate->mAccountManager->tryAutoLogin();
+}
+
+void AccountService::onAutoLoginEvent(AutoLoginEvent event)
+{
+    fireNotification(&IAccountServiceCallback::onAutoLoginEvent, event);
+}
+
+void AccountService::onAutoLoginSessionReady(const UserSession& session)
+{
+    fireNotification(&IAccountServiceCallback::onUserSessionReady, session);
 }
 
 LocalLoginResult AccountService::loginLocalProfile(const std::string& userId, bool remember)
 {
-    auto& manager = mDataPrivate->mAccountManager;
+    auto& manager = *mDataPrivate->mAccountManager;
     const auto transition = manager.tryBeginSessionTransition();
     if (!transition)
     {
@@ -114,7 +134,7 @@ LocalLoginResult AccountService::loginLocalProfile(const std::string& userId, bo
 
 LogoutResult AccountService::logout()
 {
-    auto& manager = mDataPrivate->mAccountManager;
+    auto& manager = *mDataPrivate->mAccountManager;
     const auto transition = manager.tryBeginSessionTransition();
     if (!transition)
     {
@@ -131,7 +151,7 @@ LogoutResult AccountService::logout()
 
 std::optional<UserSession> AccountService::currentSession() const
 {
-    return mDataPrivate->mAccountManager.currentSession();
+    return mDataPrivate->mAccountManager->currentSession();
 }
 
 } // namespace ucf::service

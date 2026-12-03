@@ -35,12 +35,16 @@ public:
     void onUrlChanged(const std::string& url) override
     { emit signals_onUrlChanged(QString::fromStdString(url)); }
 
+    void onRuntimeInvalidated() override
+    { emit signals_onRuntimeInvalidated(); }
+
 signals:
     void signals_onReadyChanged(bool ready);
     void signals_onLoadFinished(bool success);
     void signals_onLoadFailed(int errorCode, const QString& errorMessage);
     void signals_onTitleChanged(const QString& title);
     void signals_onUrlChanged(const QString& url);
+    void signals_onRuntimeInvalidated();
 };
 
 } // namespace UIViewModelSignalBridge

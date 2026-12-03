@@ -18,6 +18,7 @@ public:
     [[nodiscard]] std::weak_ptr<ucf::service::IDataWarehouseService> getDataWarehouseService() const override;
     [[nodiscard]] std::weak_ptr<ucf::service::INetworkService> getNetworkService() const override;
     [[nodiscard]] std::weak_ptr<ucf::service::IClientInfoService> getClientInfoService() const override;
+    [[nodiscard]] std::weak_ptr<ucf::service::IAccountService> getAccountService() const override;
     [[nodiscard]] std::weak_ptr<ucf::service::IContactService> getContactService() const override;
     [[nodiscard]] std::weak_ptr<ucf::service::ICameraDirectoryService> getCameraDirectoryService() const override;
     [[nodiscard]] std::weak_ptr<ucf::service::IImageService> getImageService() const override;

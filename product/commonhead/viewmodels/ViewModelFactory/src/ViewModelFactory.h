@@ -42,6 +42,7 @@ public:
     [[nodiscard]] std::shared_ptr<commonHead::viewModels::IUpgradeViewModel> createUpgradeViewModelInstance() const override;
     [[nodiscard]] std::shared_ptr<commonHead::viewModels::IMiniAppListViewModel> createMiniAppListViewModelInstance() const override;
     [[nodiscard]] std::shared_ptr<commonHead::viewModels::IMiniAppRuntimeViewModel> createMiniAppRuntimeViewModelInstance() const override;
+    [[nodiscard]] std::shared_ptr<commonHead::viewModels::IAccountViewModel> createAccountViewModelInstance() const override;
 
 private:
     commonHead::ICommonHeadFrameworkWPtr mCommonHeadFramework;

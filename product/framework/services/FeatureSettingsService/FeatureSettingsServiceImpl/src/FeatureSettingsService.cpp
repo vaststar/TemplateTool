@@ -1,9 +1,9 @@
 #include "FeatureSettingsService.h"
 
 #include <ucf/CoreFramework/ICoreFramework.h>
+#include <ucf/services/AccountService/IAccountService.h>
 #include <ucf/services/FeatureSettingsService/FeatureSettingsServiceCreator.h>
 #include <ucf/services/DataWarehouseService/IDataWarehouseService.h>
-#include <ucf/services/ClientInfoService/IClientInfoService.h>
 
 #include "FeatureSettingsManager.h"
 #include "FeatureSettingsServiceLogger.h"
@@ -22,12 +22,12 @@ public:
     const FeatureSettingsManager& getFeatureSettingsManager() const;
 private:
     ucf::framework::ICoreFrameworkWPtr mCoreFrameworkWPtr;
-    std::unique_ptr<FeatureSettingsManager> mFeatureSettingsManager;
+    std::shared_ptr<FeatureSettingsManager> mFeatureSettingsManager;
 };
 
 FeatureSettingsService::DataPrivate::DataPrivate(ucf::framework::ICoreFrameworkWPtr coreFramework)
     : mCoreFrameworkWPtr(coreFramework)
-    , mFeatureSettingsManager(std::make_unique<FeatureSettingsManager>(coreFramework))
+    , mFeatureSettingsManager(std::make_shared<FeatureSettingsManager>(coreFramework))
 {
 }
 
@@ -74,24 +74,32 @@ FeatureSettingsService::~FeatureSettingsService()
 
 void FeatureSettingsService::initService()
 {
-    if (auto coreFramework = mDataPrivate->getCoreFramework().lock())
+    if (const auto coreFramework = mDataPrivate->getCoreFramework().lock())
     {
-        coreFramework->registerCallback(shared_from_this());
-        if (auto dataWarehouseService = coreFramework->getService<ucf::service::IDataWarehouseService>().lock())
+        const auto self = shared_from_this();
+        coreFramework->registerCallback(self);
+        if (const auto account = coreFramework->getService<IAccountService>().lock())
         {
-            dataWarehouseService->registerCallback(shared_from_this());
+            mDataPrivate->getFeatureSettingsManager().activate();
+            account->registerCallback(self);
+            if (const auto session = account->currentSession())
+            {
+                onUserSessionReady(*session);
+            }
         }
     }
 }
 
 void FeatureSettingsService::deinitService()
 {
-    if (auto coreFramework = mDataPrivate->getCoreFramework().lock())
+    mDataPrivate->getFeatureSettingsManager().deactivate();
+    if (const auto coreFramework = mDataPrivate->getCoreFramework().lock())
     {
-        coreFramework->unRegisterCallback(shared_from_this());
-        if (auto dataWarehouseService = coreFramework->getService<ucf::service::IDataWarehouseService>().lock())
+        const auto self = shared_from_this();
+        coreFramework->unRegisterCallback(self);
+        if (const auto account = coreFramework->getService<IAccountService>().lock())
         {
-            dataWarehouseService->unRegisterCallback(shared_from_this());
+            account->unRegisterCallback(self);
         }
     }
 }
@@ -105,7 +113,7 @@ std::vector<ServiceDependency> FeatureSettingsService::dependencies() const
 {
     return {
         { std::type_index(typeid(IDataWarehouseService)), DependencyKind::Required },
-        { std::type_index(typeid(IClientInfoService)), DependencyKind::Required }
+        { std::type_index(typeid(IAccountService)), DependencyKind::Required }
     };
 }
 
@@ -119,10 +127,19 @@ void FeatureSettingsService::onCoreFrameworkExit()
     SERVICE_LOG_DEBUG("CoreFramework exit notification received");
 }
 
-void FeatureSettingsService::OnDatabaseInitialized(const std::string& dbId)
+void FeatureSettingsService::onUserSessionReady(const UserSession& session)
 {
-    mDataPrivate->getFeatureSettingsManager().databaseInitialized(dbId);
-    fireNotification(&IFeatureSettingsServiceCallback::onFeatureSettingsReady);
+    mDataPrivate->getFeatureSettingsManager().onUserSessionReady(session, [weakSelf = weak_from_this()] {
+        if (const auto self = weakSelf.lock())
+        {
+            self->fireNotification(&IFeatureSettingsServiceCallback::onFeatureSettingsReady);
+        }
+    });
+}
+
+void FeatureSettingsService::onUserSessionEnded(const UserSession& session)
+{
+    mDataPrivate->getFeatureSettingsManager().onUserSessionEnded(session);
 }
 
 model::ScreenshotFeatureSettings FeatureSettingsService::getScreenshotSettings() const
@@ -132,10 +149,9 @@ model::ScreenshotFeatureSettings FeatureSettingsService::getScreenshotSettings()
 
 bool FeatureSettingsService::updateScreenshotSettings(const model::ScreenshotFeatureSettings& screenshotSettings)
 {
-    const bool persisted = mDataPrivate->getFeatureSettingsManager().updateScreenshotSettings(screenshotSettings);
-    // Changed describes the runtime settings, even when persistence failed.
-    fireNotification(&IFeatureSettingsServiceCallback::onScreenshotSettingsChanged, screenshotSettings);
-    return persisted;
+    return mDataPrivate->getFeatureSettingsManager().updateScreenshotSettings(screenshotSettings, [this, &screenshotSettings] {
+        fireNotification(&IFeatureSettingsServiceCallback::onScreenshotSettingsChanged, screenshotSettings);
+    });
 }
 
 model::RecordingFeatureSettings FeatureSettingsService::getRecordingSettings() const
@@ -145,10 +161,9 @@ model::RecordingFeatureSettings FeatureSettingsService::getRecordingSettings() c
 
 bool FeatureSettingsService::updateRecordingSettings(const model::RecordingFeatureSettings& recordingSettings)
 {
-    const bool persisted = mDataPrivate->getFeatureSettingsManager().updateRecordingSettings(recordingSettings);
-    // Changed describes the runtime settings, even when persistence failed.
-    fireNotification(&IFeatureSettingsServiceCallback::onRecordingSettingsChanged, recordingSettings);
-    return persisted;
+    return mDataPrivate->getFeatureSettingsManager().updateRecordingSettings(recordingSettings, [this, &recordingSettings] {
+        fireNotification(&IFeatureSettingsServiceCallback::onRecordingSettingsChanged, recordingSettings);
+    });
 }
 
 /////////////////////////////////////////////////////////////////////////////////////

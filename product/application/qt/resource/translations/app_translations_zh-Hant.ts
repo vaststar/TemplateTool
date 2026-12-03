@@ -168,18 +168,18 @@ Close this terminal to cancel.</source>
 <context>
     <name>CameraDeleteDialog</name>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraDeleteDialog.qml" line="21"/>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraDeleteDialog.qml" line="59"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraDeleteDialog.qml" line="22"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraDeleteDialog.qml" line="60"/>
         <source>Delete</source>
         <translation>刪除</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraDeleteDialog.qml" line="39"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraDeleteDialog.qml" line="40"/>
         <source>Delete this item? Its children will be moved to the root.</source>
         <translation>確定刪除此項目？其子項目將移至根目錄。</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraDeleteDialog.qml" line="52"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraDeleteDialog.qml" line="53"/>
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
@@ -200,7 +200,7 @@ Close this terminal to cancel.</source>
         <translation>攝影機</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraDirectoryTreePanel.qml" line="142"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraDirectoryTreePanel.qml" line="157"/>
         <source>Failed to load camera directory</source>
         <translation>載入攝影機目錄失敗</translation>
     </message>
@@ -208,62 +208,62 @@ Close this terminal to cancel.</source>
 <context>
     <name>CameraEditDialog</name>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="37"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="38"/>
         <source>Add group</source>
         <translation>新增群組</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="38"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="39"/>
         <source>Add camera</source>
         <translation>新增攝影機</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="39"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="40"/>
         <source>Rename</source>
         <translation>重新命名</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="86"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="87"/>
         <source>Name</source>
         <translation>名稱</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="102"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="103"/>
         <source>Local</source>
         <translation>本機</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="103"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="104"/>
         <source>Network</source>
         <translation>網路</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="123"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="124"/>
         <source>rtsp:// or http:// URL</source>
         <translation>rtsp:// 或 http:// 位址</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="133"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="134"/>
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="140"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="141"/>
         <source>OK</source>
         <translation>確定</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="98"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="99"/>
         <source>Camera source</source>
         <translation>攝影機來源</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="110"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="111"/>
         <source>Local camera index</source>
         <translation>本機攝影機編號</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="120"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="121"/>
         <source>Camera URL</source>
         <translation>攝影機網址</translation>
     </message>
@@ -279,22 +279,22 @@ Close this terminal to cancel.</source>
 <context>
     <name>CameraMonitorViewController</name>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/src/CameraMonitorViewController.cpp" line="168"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/src/CameraMonitorViewController.cpp" line="222"/>
         <source>Add group</source>
         <translation>新增群組</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/src/CameraMonitorViewController.cpp" line="173"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/src/CameraMonitorViewController.cpp" line="227"/>
         <source>Add camera</source>
         <translation>新增攝影機</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/src/CameraMonitorViewController.cpp" line="183"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/src/CameraMonitorViewController.cpp" line="237"/>
         <source>Rename</source>
         <translation>重新命名</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/src/CameraMonitorViewController.cpp" line="187"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/src/CameraMonitorViewController.cpp" line="241"/>
         <source>Delete</source>
         <translation>刪除</translation>
     </message>
@@ -302,7 +302,7 @@ Close this terminal to cancel.</source>
 <context>
     <name>CameraPreviewPanel</name>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraPreviewPanel.qml" line="100"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraPreviewPanel.qml" line="115"/>
         <source>Slot %1 — empty</source>
         <translation>槽位 %1 — 空</translation>
     </message>
@@ -733,11 +733,37 @@ Close this terminal to cancel.</source>
     </message>
 </context>
 <context>
+    <name>MainWindow</name>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindow/qml/MainWindow.qml" line="73"/>
+        <source>Could not sign out</source>
+        <translation>登出失敗</translation>
+    </message>
+</context>
+<context>
+    <name>MainWindowController</name>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindow/src/MainWindowController.cpp" line="284"/>
+        <source>The account is busy. Try again.</source>
+        <translation>帳號忙碌中，請重試。</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindow/src/MainWindowController.cpp" line="284"/>
+        <source>Try again.</source>
+        <translation>請重試。</translation>
+    </message>
+</context>
+<context>
     <name>MainWindowTitleBar</name>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindowTitleBar/qml/MainWindowTitleBar.qml" line="97"/>
+        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindowTitleBar/qml/MainWindowTitleBar.qml" line="102"/>
         <source>User avatar</source>
         <translation>使用者頭像</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindowTitleBar/qml/MainWindowTitleBar.qml" line="153"/>
+        <source>Sign out</source>
+        <translation>登出</translation>
     </message>
 </context>
 <context>
@@ -789,17 +815,17 @@ Close this terminal to cancel.</source>
 <context>
     <name>MiniAppListPageController</name>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/MiniAppsPage/src/MiniAppListPageController.cpp" line="176"/>
+        <location filename="../../UIPresentation/UIView/Pages/MiniAppsPage/src/MiniAppListPageController.cpp" line="182"/>
         <source>Uninstall Mini App</source>
         <translation>解除安裝迷你應用程式</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/MiniAppsPage/src/MiniAppListPageController.cpp" line="177"/>
-        <source>Uninstall &quot;%1&quot;? This removes its package and data.</source>
-        <translation>要解除安裝「%1」嗎？這將刪除其應用程式套件和資料。</translation>
+        <location filename="../../UIPresentation/UIView/Pages/MiniAppsPage/src/MiniAppListPageController.cpp" line="183"/>
+        <source>Uninstall &quot;%1&quot;? The shared package will be removed.</source>
+        <translation>解除安裝「%1」？將移除共用安裝套件。</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/MiniAppsPage/src/MiniAppListPageController.cpp" line="178"/>
+        <location filename="../../UIPresentation/UIView/Pages/MiniAppsPage/src/MiniAppListPageController.cpp" line="184"/>
         <source>Uninstall</source>
         <translation>解除安裝</translation>
     </message>
@@ -807,17 +833,17 @@ Close this terminal to cancel.</source>
 <context>
     <name>MiniAppsPage::MiniAppHostWindow</name>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/MiniAppsPage/src/MiniAppHostWindow.cpp" line="55"/>
+        <location filename="../../UIPresentation/UIView/Pages/MiniAppsPage/src/MiniAppHostWindow.cpp" line="60"/>
         <source>Loading %1…</source>
         <translation>正在載入 %1…</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/MiniAppsPage/src/MiniAppHostWindow.cpp" line="91"/>
+        <location filename="../../UIPresentation/UIView/Pages/MiniAppsPage/src/MiniAppHostWindow.cpp" line="128"/>
         <source>Failed to load (%1)</source>
         <translation>載入失敗（%1）</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/MiniAppsPage/src/MiniAppHostWindow.cpp" line="110"/>
+        <location filename="../../UIPresentation/UIView/Pages/MiniAppsPage/src/MiniAppHostWindow.cpp" line="147"/>
         <source>No web-view backend is available.</source>
         <translation>沒有可用的網頁檢視後端。</translation>
     </message>
@@ -1763,6 +1789,63 @@ Double-click a rule to view details.</source>
     </message>
 </context>
 <context>
+    <name>OnboardingController</name>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="137"/>
+        <source>Automatic sign-in failed. Sign in to continue.</source>
+        <translation>自動登入失敗，請手動登入。</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="209"/>
+        <source>Could not create a local profile.</source>
+        <translation>無法新增本機帳號。</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="228"/>
+        <source>Could not sign in. Try again.</source>
+        <translation>登入失敗，請重試。</translation>
+    </message>
+</context>
+<context>
+    <name>OnboardingView</name>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="13"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="106"/>
+        <source>Sign in</source>
+        <translation>登入</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="49"/>
+        <source>Signing in…</source>
+        <translation>正在嘗試自動登入…</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="49"/>
+        <source>Checking sign-in status…</source>
+        <translation>正在檢查登入狀態…</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="62"/>
+        <source>Local profile</source>
+        <translation>本機帳號</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="62"/>
+        <source>Create a local profile to continue.</source>
+        <translation>請先新增本機帳號。</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="78"/>
+        <source>Remember this profile</source>
+        <translation>記住帳號</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="97"/>
+        <source>Create profile</source>
+        <translation>新增帳號</translation>
+    </message>
+</context>
+<context>
     <name>PatternTestDialog</name>
     <message>
         <location filename="../../UIPresentation/UIView/Pages/ToolsPage/network/qml/PatternTestDialog.qml" line="25"/>
@@ -2116,7 +2199,7 @@ Double-click a rule to view details.</source>
         <translation>我的測試視窗標題列</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindow/src/MainWindowController.cpp" line="70"/>
+        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindow/src/MainWindowController.cpp" line="71"/>
         <source>my test window aa</source>
         <translation>我的測試視窗 aa</translation>
     </message>

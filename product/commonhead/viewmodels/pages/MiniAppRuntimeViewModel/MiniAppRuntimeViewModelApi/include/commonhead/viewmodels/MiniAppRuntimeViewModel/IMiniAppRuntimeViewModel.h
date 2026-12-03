@@ -28,6 +28,7 @@ public:
     virtual void onLoadFailed(int /*errorCode*/, const std::string& /*errorMessage*/) {}
     virtual void onTitleChanged(const std::string& /*title*/) {}
     virtual void onUrlChanged(const std::string& /*url*/) {}
+    virtual void onRuntimeInvalidated() {}
 };
 
 // View model that owns the runtime of one mini-app. It hides the framework
@@ -55,6 +56,7 @@ public:
     virtual void stop() = 0;
 
     [[nodiscard]] virtual bool isReady() const = 0;
+    [[nodiscard]] virtual bool isRuntimeCurrent() const = 0;
 
     // Native web-view window handle for embedding by the UI layer, or 0 if the
     // runtime has not started or has no embeddable backend. Exposed as a plain

@@ -25,6 +25,7 @@ set(MODULE_HEADER_FILES
     include/UIViewModelSignalBridge/metatypes/SideBarMetaTypes.h
     include/UIViewModelSignalBridge/metatypes/ToolsMetaTypes.h
     include/UIViewModelSignalBridge/metatypes/UpgradeMetaTypes.h
+    include/UIViewModelSignalBridge/emitters/AccountViewModelEmitter.h
     include/UIViewModelSignalBridge/emitters/AppUIViewModelEmitter.h
     include/UIViewModelSignalBridge/emitters/CameraDirectoryViewModelEmitter.h
     include/UIViewModelSignalBridge/emitters/ContactListViewModelEmitter.h
@@ -50,6 +51,7 @@ set(MODULE_SOURCE_PRIVATE
 )
 
 set(MODULE_DEPENDENCIES_PUBLIC
+    AccountViewModelApi
     AppUIViewModelApi
     CameraDirectoryViewModelApi
     ContactListViewModelApi

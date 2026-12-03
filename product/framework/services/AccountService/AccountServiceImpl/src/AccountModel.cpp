@@ -21,6 +21,11 @@ bool AccountModel::bindSharedDatabase(const std::string& dbId)
     return mAccountDBAccess->bindSharedDatabase(dbId);
 }
 
+std::vector<std::string> AccountModel::listLocalProfiles() const
+{
+    return mAccountDBAccess->listLocalProfiles();
+}
+
 std::optional<std::string> AccountModel::createLocalProfile() const
 {
     auto userId = utilities::UUIDUtils::generateUUID();
@@ -31,9 +36,9 @@ std::optional<std::string> AccountModel::createLocalProfile() const
     return userId;
 }
 
-std::optional<std::string> AccountModel::loadAutoLoginUserId() const
+bool AccountModel::loadAutoLoginUserId(std::optional<std::string>& candidate) const
 {
-    return mAccountDBAccess->loadAutoLoginUserId();
+    return mAccountDBAccess->loadAutoLoginUserId(candidate);
 }
 
 std::optional<bool> AccountModel::loadLocalProfileRestorePermission(const std::string& userId) const

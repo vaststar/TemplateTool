@@ -9,7 +9,6 @@
 #include <ucf/services/AccountService/IAccountServiceCallback.h>
 #include <ucf/services/CameraDirectoryService/ICameraDirectoryService.h>
 #include <ucf/services/CameraDirectoryService/CameraDirectoryServiceImplExport.h>
-#include <ucf/services/DataWarehouseService/IDataWarehouseServiceCallback.h>
 
 #include "CameraDirectoryNotificationSink.h"
 
@@ -19,7 +18,6 @@ class CAMERA_DIRECTORY_SERVICE_IMPL_API CameraDirectoryService final
     : public virtual ICameraDirectoryService
     , public virtual ucf::utilities::NotificationHelper<ICameraDirectoryServiceCallback>
     , public ucf::framework::CoreFrameworkCallbackDefault
-    , public ucf::service::IDataWarehouseServiceCallback
     , public IAccountServiceCallback
     , public ICameraDirectoryNotificationSink
     , public std::enable_shared_from_this<CameraDirectoryService>
@@ -40,9 +38,6 @@ public:
     // ICoreFrameworkCallback
     virtual void onServiceInitialized() override;
     virtual void onCoreFrameworkExit() override;
-
-    // IDataWarehouseServiceCallback
-    virtual void OnDatabaseInitialized(const std::string& dbId) override;
 
     // ICameraDirectoryService - Read
     virtual model::CameraGroupArray  getCameraGroups()  const override;

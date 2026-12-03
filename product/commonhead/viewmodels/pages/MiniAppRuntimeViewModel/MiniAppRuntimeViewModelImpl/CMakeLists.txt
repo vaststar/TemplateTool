@@ -23,7 +23,6 @@ set(MODULE_DEPENDENCIES_PRIVATE
     CommonHeadFramework
     ServiceLocatorApi
     MiniAppServiceApi
-    ClientInfoServiceApi
     MiniAppRuntimeAgent
 )
 set(MODULE_BUILD_INTERFACE_DIR ${MODULE_HEADER_BASE_DIR})

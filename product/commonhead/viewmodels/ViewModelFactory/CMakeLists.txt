@@ -21,6 +21,7 @@ set(MODULE_DEPENDENCIES_PRIVATE
     ClientInfoViewModelImpl
     PermissionViewModelImpl
     AppUIViewModelImpl
+    AccountViewModelImpl
     UpgradeViewModelImpl
     MainWindowViewModelImpl
     SideBarViewModelImpl

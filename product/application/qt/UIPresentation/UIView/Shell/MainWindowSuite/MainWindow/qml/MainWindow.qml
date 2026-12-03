@@ -60,6 +60,24 @@ ApplicationWindow
     {
         id: titleBar
         appWindow: root
+        onSignOutRequested: root.controller.requestSignOut()
+    }
+
+    Dialog {
+        id: signOutError
+        objectName: "signOutError"
+        property string message
+
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        title: qsTr("Could not sign out")
+        width: 360
+        modal: true
+        standardButtons: Dialog.Ok
+        contentItem: UTText {
+            text: signOutError.message
+            wrapMode: Text.WordWrap
+        }
     }
 
     footer: MainWindowFootBar {
@@ -78,6 +96,15 @@ ApplicationWindow
 
     Connections {
         target: root.controller
+
+        function onSignOutFinished(message) {
+            if (message.length === 0) {
+                root.close()
+            } else {
+                signOutError.message = message
+                signOutError.open()
+            }
+        }
 
         function onControllerInitialized() {
             onMainControllerInitialized()

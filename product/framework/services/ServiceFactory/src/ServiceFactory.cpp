@@ -9,6 +9,8 @@
 #include <ucf/services/NetworkService/NetworkServiceCreator.h>
 #include <ucf/services/ClientInfoService/IClientInfoService.h>
 #include <ucf/services/ClientInfoService/ClientInfoServiceCreator.h>
+#include <ucf/services/AccountService/IAccountService.h>
+#include <ucf/services/AccountService/AccountServiceCreator.h>
 #include <ucf/services/ContactService/IContactService.h>
 #include <ucf/services/ContactService/ContactServiceCreator.h>
 #include <ucf/services/ImageService/IImageService.h>
@@ -58,6 +60,7 @@ void ServiceFactory::createServices()
     coreFramework->registerService<ucf::service::IInvocationService>(ucf::service::impl::createInvocationService(coreFramework));
     coreFramework->registerService<ucf::service::IDataWarehouseService>(ucf::service::impl::createDataWarehouseService(coreFramework));
     coreFramework->registerService<ucf::service::IClientInfoService>(ucf::service::impl::createClientInfoService(coreFramework));
+    coreFramework->registerService<ucf::service::IAccountService>(ucf::service::impl::createAccountService(coreFramework));
     coreFramework->registerService<ucf::service::IStabilityService>(ucf::service::impl::createStabilityService(coreFramework));
     coreFramework->registerService<ucf::service::IPerformanceService>(ucf::service::impl::createPerformanceService(coreFramework));
     coreFramework->registerService<ucf::service::INetworkService>(ucf::service::impl::createNetworkService(coreFramework));

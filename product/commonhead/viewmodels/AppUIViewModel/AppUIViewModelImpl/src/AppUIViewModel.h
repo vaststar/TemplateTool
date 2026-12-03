@@ -32,7 +32,8 @@ protected:
 private:
     void publishInitializationFailure(const std::string& reason);
 
-    // Service retries may notify again; this VM delivers one startup result.
+    // Service retries may notify again; this VM delivers one configuration result.
     std::atomic<bool> mInitializationResultDelivered{false};
+
 };
 }

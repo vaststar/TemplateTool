@@ -8,7 +8,6 @@
 #include <ucf/utilities/OSUtils/OSUtils.h>
 #include <ucf/utilities/StringUtils/StringUtils.h>
 
-#include <ucf/services/DataWarehouseService/DatabaseConfig.h>
 #include <ucf/services/DataWarehouseService/IDataWarehouseService.h>
 
 #include <magic_enum/magic_enum.hpp>
@@ -96,10 +95,6 @@ void ClientInfoService::initService()
     if (auto coreFramework = mDataPrivate->getCoreFramework().lock())
     {
         coreFramework->registerCallback(shared_from_this());
-        if (auto dataWarehouse = coreFramework->getService<ucf::service::IDataWarehouseService>().lock())
-        {
-            dataWarehouse->registerCallback(shared_from_this());
-        }
     }
     printClientInfo();
 }
@@ -109,10 +104,6 @@ void ClientInfoService::deinitService()
     if (auto coreFramework = mDataPrivate->getCoreFramework().lock())
     {
         coreFramework->unRegisterCallback(shared_from_this());
-        if (auto dataWarehouse = coreFramework->getService<ucf::service::IDataWarehouseService>().lock())
-        {
-            dataWarehouse->unRegisterCallback(shared_from_this());
-        }
     }
 }
 
@@ -254,11 +245,6 @@ std::vector<model::ThemeType> ClientInfoService::getSupportedThemeTypes() const
     return mDataPrivate->getClientInfoManager().getSupportedThemeTypes();
 }
 
-model::SqliteDBConfig ClientInfoService::getSharedDBConfig() const
-{
-    return mDataPrivate->getClientInfoManager().getSharedDBConfig();
-}
-
 std::string ClientInfoService::getAppDataStoragePath() const
 {
     return ucf::utilities::FilePathUtils::utf8FromPath(mDataPrivate->getClientInfoManager().getNativeDataStoragePath());
@@ -289,21 +275,6 @@ std::string ClientInfoService::getAppTempStoragePath() const
     return mDataPrivate->getClientInfoManager().getTempStoragePath();
 }
 
-std::string ClientInfoService::getMiniAppPackageStoragePath() const
-{
-    return mDataPrivate->getClientInfoManager().getMiniAppPackageStoragePath();
-}
-
-std::string ClientInfoService::getMiniAppDataStoragePath() const
-{
-    return mDataPrivate->getClientInfoManager().getMiniAppDataStoragePath();
-}
-
-std::string ClientInfoService::getMiniAppCacheStoragePath() const
-{
-    return mDataPrivate->getClientInfoManager().getMiniAppCacheStoragePath();
-}
-
 std::string ClientInfoService::getExecutablePath() const
 {
     return mDataPrivate->getClientInfoManager().getExecutablePath();
@@ -314,29 +285,20 @@ std::string ClientInfoService::getInstallDirectory() const
     return mDataPrivate->getClientInfoManager().getInstallDirectory();
 }
 
-void ClientInfoService::initializeAppClient()
+bool ClientInfoService::initializeAppClient()
 {
-    mDataPrivate->getClientInfoManager().initializeAppClient();
-}
-
-bool ClientInfoService::initializeSharedDatabase()
-{
-    const auto result = mDataPrivate->getClientInfoManager().initializeSharedDatabase();
-    if (result == InitializeDBResult::Failed)
+    auto& manager = mDataPrivate->getClientInfoManager();
+    const auto dbId = manager.openSharedDatabase();
+    if (!dbId)
     {
         return false;
     }
     if (!mSharedDatabaseReady.exchange(true))
     {
-        fireNotification(&IClientInfoServiceCallback::onSharedDatabaseReady,
-                         std::string{ClientInfoManager::kSharedDatabaseId});
+        fireNotification(&IClientInfoServiceCallback::onSharedDatabaseReady, *dbId);
+        manager.loadSharedDatabaseSettings(*dbId);
     }
     return true;
-}
-
-void ClientInfoService::OnDatabaseInitialized(const std::string& dbId)
-{
-    mDataPrivate->getClientInfoManager().databaseInitialized(dbId);
 }
 
 bool ClientInfoService::isClientInfoReady() const

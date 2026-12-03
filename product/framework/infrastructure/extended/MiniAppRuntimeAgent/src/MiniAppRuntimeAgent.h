@@ -13,7 +13,8 @@ namespace ucf::agents {
 class RuntimeWebViewCallback;
 
 class MiniAppRuntimeAgent final : public ucf::utilities::NotificationHelper<IMiniAppRuntimeAgentCallback>,
-                                  public IMiniAppRuntimeAgent
+                                  public IMiniAppRuntimeAgent,
+                                  public std::enable_shared_from_this<MiniAppRuntimeAgent>
 {
 public:
     MiniAppRuntimeAgent();

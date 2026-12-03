@@ -9,12 +9,24 @@
 #include <jsc/jsc.h>
 #include <gdk/gdkx.h>
 
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "InterceptorDispatcher.h"
 
 namespace ucf::infrastructure::webview {
+
+namespace detail {
+
+// WebKit callbacks can outlive the C++ wrapper. Invalidate the view on the
+// GTK main thread before releasing its engine objects.
+struct CallbackOwner
+{
+    GtkWebKitWebView* view = nullptr;
+};
+
+} // namespace detail
 
 // Private implementation shared between the two GtkWebKitWebView translation
 // units:
@@ -24,14 +36,15 @@ namespace ucf::infrastructure::webview {
 //                                           access policy (content filter)
 struct GtkWebKitWebView::Impl
 {
-    GtkWebKitWebView* owner = nullptr;
+    std::shared_ptr<detail::CallbackOwner> callbackOwner = std::make_shared<detail::CallbackOwner>();
 
     GtkWidget* hostWindow = nullptr;   // top-level GtkWindow, embedded via XID
     WebKitWebView* webView = nullptr;  // owned by hostWindow container
     WebKitWebContext* context = nullptr;
     WebKitUserContentManager* contentManager = nullptr;
-    WebKitWebsiteDataManager* dataManager = nullptr;
     WebKitUserContentFilterStore* filterStore = nullptr;
+    GCancellable* filterCancellation = nullptr;
+    guint readySourceId = 0;
 
     std::vector<std::string> customSchemes;
 
@@ -58,8 +71,7 @@ void onUriSchemeRequest(WebKitURISchemeRequest* request, gpointer user_data);
 // caller should wait for the async install (i.e. a restriction was applied), or
 // false when the policy imposes no restriction and the caller may become ready
 // immediately.
-bool applyNetworkPolicy(GtkWebKitWebView* self,
-                        GtkWebKitWebView::Impl* impl,
+bool applyNetworkPolicy(GtkWebKitWebView::Impl* impl,
                         const NetworkAccessPolicy& policy,
                         const std::string& userDataFolder);
 

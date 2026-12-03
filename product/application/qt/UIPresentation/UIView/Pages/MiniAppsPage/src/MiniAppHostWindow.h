@@ -9,6 +9,7 @@
 #include <cstdint>
 
 class QLabel;
+class QCloseEvent;
 class QStackedWidget;
 class UIViewController;
 
@@ -31,6 +32,10 @@ public:
     // launching parent controller, then show the window. Call once, after the
     // window is tracked.
     void initialize(const QPointer<UIViewController>& parent);
+    bool isRuntimeCurrent() const;
+
+protected:
+    void closeEvent(QCloseEvent* event) override;
 
 private:
     void onRuntimeStarted();
@@ -38,6 +43,7 @@ private:
     void onLoadFailed(int code, const QString& message);
 
     void setNativeView(std::uintptr_t handle);
+    void stopRuntime();
     void showLoading(const QString& text);
     void showContent();
     void showError(const QString& text);
@@ -46,6 +52,7 @@ private:
     QStackedWidget* mStack = nullptr;   // page 0: status, page 1: content
     QLabel* mStatusLabel = nullptr;     // loading/error text on the status page
     bool mHasContent = false;           // whether a content page has been added
+    bool mClosing = false;
 };
 
 } // namespace MiniAppsPage

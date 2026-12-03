@@ -1,8 +1,12 @@
 #pragma once
 
+#include <cstddef>
+#include <functional>
 #include <memory>
-#include <vector>
 #include <mutex>
+#include <optional>
+
+#include <ucf/services/AccountService/AccountTypes.h>
 #include <ucf/services/FeatureSettingsService/FeatureSettingsModel.h>
 
 namespace ucf::framework {
@@ -12,7 +16,9 @@ namespace ucf::framework {
 
 namespace ucf::service {
 
-class FeatureSettingsManager final
+class FeatureSettingsModel;
+
+class FeatureSettingsManager final : public std::enable_shared_from_this<FeatureSettingsManager>
 {
 public:
     explicit FeatureSettingsManager(ucf::framework::ICoreFrameworkWPtr coreFramework);
@@ -22,26 +28,35 @@ public:
     FeatureSettingsManager& operator=(const FeatureSettingsManager&) = delete;
     FeatureSettingsManager& operator=(FeatureSettingsManager&&) = delete;
 
-public:
     model::ScreenshotFeatureSettings getScreenshotSettings() const;
-    bool updateScreenshotSettings(const model::ScreenshotFeatureSettings& screenshotSettings);
+    bool updateScreenshotSettings(const model::ScreenshotFeatureSettings& settings,
+                                  const std::function<void()>& changed);
 
     model::RecordingFeatureSettings getRecordingSettings() const;
-    bool updateRecordingSettings(const model::RecordingFeatureSettings& recordingSettings);
+    bool updateRecordingSettings(const model::RecordingFeatureSettings& settings,
+                                 const std::function<void()>& changed);
 
-    void databaseInitialized(const std::string& databaseId);
-
-private:
-    void loadScreenshotSettingsFromDatabase();
-    bool saveScreenshotSettingsToDatabase(const model::ScreenshotFeatureSettings& screenshotSettings);
-    void loadRecordingSettingsFromDatabase();
-    bool saveRecordingSettingsToDatabase(const model::RecordingFeatureSettings& recordingSettings);
+    void activate();
+    void deactivate();
+    void onUserSessionReady(const UserSession& session, std::function<void()> ready);
+    void onUserSessionEnded(const UserSession& session);
 
 private:
+    std::optional<UserSession> accountSession() const;
+    std::optional<UserSession> selectedSettingsLocked() const;
+    void clearSelectionLocked();
+    bool isSelected(const UserSession& session) const;
+    void loadSettings(const UserSession& session, std::size_t attempt, std::function<void()> ready);
+
+    template <typename Settings, typename Update>
+    bool updateSettings(const Settings& settings, Update update, const std::function<void()>& changed);
+
     const ucf::framework::ICoreFrameworkWPtr mCoreFrameworkWPtr;
-    model::ScreenshotFeatureSettings mScreenshotSettings;
-    model::RecordingFeatureSettings mRecordingSettings;
+    const std::unique_ptr<FeatureSettingsModel> mModel;
     mutable std::mutex mMutex;
+    bool mActive = false;
+    std::optional<UserSession> mSession;
+    std::size_t mLoadAttempt = 0;
 };
 
 } // namespace ucf::service

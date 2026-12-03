@@ -30,7 +30,6 @@ set(MODULE_DEPENDENCIES_PRIVATE
     AccountServiceApi
     DataWarehouseServiceApi
     DataWarehouseSchema
-    ClientInfoServiceApi
     MediaServiceApi
     CoreFrameworkApi
     LoggerUtils

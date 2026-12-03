@@ -1,6 +1,7 @@
 #include "MiniAppService.h"
 
 #include <ucf/CoreFramework/ICoreFramework.h>
+#include <ucf/services/AccountService/IAccountService.h>
 #include <ucf/services/MiniAppService/MiniAppServiceCreator.h>
 #include <ucf/services/ClientInfoService/IClientInfoService.h>
 
@@ -79,15 +80,31 @@ void MiniAppService::initService()
 
     if (auto coreFramework = mDataPrivate->getCoreFramework().lock())
     {
-        coreFramework->registerCallback(shared_from_this());
+        const auto self = shared_from_this();
+        coreFramework->registerCallback(self);
+        if (const auto account = coreFramework->getService<IAccountService>().lock())
+        {
+            mDataPrivate->getMiniAppManager().activate();
+            account->registerCallback(self);
+            if (const auto session = account->currentSession())
+            {
+                onUserSessionReady(*session);
+            }
+        }
     }
 }
 
 void MiniAppService::deinitService()
 {
+    mDataPrivate->getMiniAppManager().deactivate();
     if (auto coreFramework = mDataPrivate->getCoreFramework().lock())
     {
-        coreFramework->unRegisterCallback(shared_from_this());
+        const auto self = shared_from_this();
+        coreFramework->unRegisterCallback(self);
+        if (const auto account = coreFramework->getService<IAccountService>().lock())
+        {
+            account->unRegisterCallback(self);
+        }
     }
 }
 
@@ -99,7 +116,8 @@ std::string MiniAppService::getServiceName() const
 std::vector<ServiceDependency> MiniAppService::dependencies() const
 {
     return {
-        { std::type_index(typeid(IClientInfoService)), DependencyKind::Required }
+        { std::type_index(typeid(IClientInfoService)), DependencyKind::Required },
+        { std::type_index(typeid(IAccountService)), DependencyKind::Required }
     };
 }
 
@@ -115,6 +133,19 @@ void MiniAppService::onServiceInitialized()
 void MiniAppService::onCoreFrameworkExit()
 {
     SERVICE_LOG_DEBUG("CoreFramework exit notification received");
+}
+
+void MiniAppService::onUserSessionReady(const UserSession& session)
+{
+    mDataPrivate->getMiniAppManager().onUserSessionReady(session);
+}
+
+void MiniAppService::onUserSessionEnded(const UserSession& session)
+{
+    if (mDataPrivate->getMiniAppManager().onUserSessionEnded(session))
+    {
+        fireNotification(&IMiniAppServiceCallback::onMiniAppSessionEnded, session.sessionId);
+    }
 }
 
 bool MiniAppService::isReady() const
@@ -175,6 +206,16 @@ std::string MiniAppService::getAppCacheDir(const std::string& id) const
 {
     SERVICE_LOG_DEBUG("getAppCacheDir, id:" << id);
     return mDataPrivate->getMiniAppManager().getAppCacheDir(id);
+}
+
+std::optional<MiniAppLaunchContext> MiniAppService::prepareLaunch(const std::string& appId) const
+{
+    return mDataPrivate->getMiniAppManager().prepareLaunch(appId);
+}
+
+bool MiniAppService::isRuntimeSessionCurrent(const std::string& sessionId) const
+{
+    return mDataPrivate->getMiniAppManager().isRuntimeSessionCurrent(sessionId);
 }
 
 std::string MiniAppService::getAppIconPath(const std::string& id) const

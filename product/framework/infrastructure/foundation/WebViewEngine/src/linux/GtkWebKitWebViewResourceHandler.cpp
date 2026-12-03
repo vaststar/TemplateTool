@@ -26,8 +26,8 @@ std::string stableRuleIdentifier(const std::string& json)
 
 struct FilterSaveClosure
 {
-    GtkWebKitWebView* self;
-    GtkWebKitWebView::Impl* impl;
+    std::shared_ptr<detail::CallbackOwner> owner;
+    WebKitUserContentManager* contentManager;
 };
 
 void onContentFilterSaved(GObject* source, GAsyncResult* asyncResult, gpointer user_data)
@@ -40,24 +40,26 @@ void onContentFilterSaved(GObject* source, GAsyncResult* asyncResult, gpointer u
     WebKitUserContentFilter* filter =
         webkit_user_content_filter_store_save_finish(store, asyncResult, &error);
 
-    if (filter && closure->impl && closure->impl->contentManager)
+    if (auto* self = closure->owner->view)
     {
-        webkit_user_content_manager_add_filter(closure->impl->contentManager, filter);
+        if (filter)
+        {
+            webkit_user_content_manager_add_filter(closure->contentManager, filter);
+            self->markReady();
+        }
+        else
+        {
+            // Fail-closed: stay not-ready and report the compile failure.
+            const std::string msg = error && error->message ? std::string(error->message)
+                                                             : std::string("content filter compilation failed");
+            self->emitLoadFailed(kWebErrorContentPolicyCompileFailed, msg);
+        }
+    }
+    if (filter)
+    {
         webkit_user_content_filter_unref(filter);
-        closure->self->markReady();
     }
-    else
-    {
-        // Fail-closed: stay not-ready and report the compile failure.
-        const std::string msg = error && error->message ? std::string(error->message)
-                                                         : std::string("content filter compilation failed");
-        closure->self->emitLoadFailed(kWebErrorContentPolicyCompileFailed, msg);
-    }
-
-    if (error)
-    {
-        g_error_free(error);
-    }
+    g_clear_error(&error);
 }
 
 } // namespace
@@ -66,7 +68,14 @@ namespace detail {
 
 void onUriSchemeRequest(WebKitURISchemeRequest* request, gpointer user_data)
 {
-    auto* self = static_cast<GtkWebKitWebView*>(user_data);
+    auto* self = (*static_cast<std::shared_ptr<CallbackOwner>*>(user_data))->view;
+    if (!self)
+    {
+        GError* error = g_error_new_literal(G_IO_ERROR, G_IO_ERROR_CANCELLED, "Web view was closed");
+        webkit_uri_scheme_request_finish_error(request, error);
+        g_error_free(error);
+        return;
+    }
 
     WebRequest webRequest;
     const gchar* uri = webkit_uri_scheme_request_get_uri(request);
@@ -151,8 +160,7 @@ void onUriSchemeRequest(WebKitURISchemeRequest* request, gpointer user_data)
     }
 }
 
-bool applyNetworkPolicy(GtkWebKitWebView* self,
-                        GtkWebKitWebView::Impl* impl,
+bool applyNetworkPolicy(GtkWebKitWebView::Impl* impl,
                         const NetworkAccessPolicy& policy,
                         const std::string& userDataFolder)
 {
@@ -170,12 +178,13 @@ bool applyNetworkPolicy(GtkWebKitWebView* self,
         ? std::string(g_get_tmp_dir()) + "/miniapp_content_filters"
         : userDataFolder + "/content_filters";
     impl->filterStore = webkit_user_content_filter_store_new(storePath.c_str());
+    impl->filterCancellation = g_cancellable_new();
 
     const std::string ruleId = stableRuleIdentifier(ruleJson);
     GBytes* source = g_bytes_new(ruleJson.data(), ruleJson.size());
-    auto* closure = new FilterSaveClosure{ self, impl };
+    auto* closure = new FilterSaveClosure{ impl->callbackOwner, impl->contentManager };
     webkit_user_content_filter_store_save(
-        impl->filterStore, ruleId.c_str(), source, nullptr,
+        impl->filterStore, ruleId.c_str(), source, impl->filterCancellation,
         onContentFilterSaved, closure);
     g_bytes_unref(source);
 

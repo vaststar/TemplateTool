@@ -1,8 +1,93 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <memory>
+#include <string>
+#include <vector>
+
 #include <fakes/ucf/CoreFramework/FakeCoreFramework.h>
+#include <ucf/CoreFramework/CoreFrameworkCreator.h>
+#include <ucf/CoreFramework/ICoreFramework.h>
+#include <ucf/services/AccountService/AccountServiceCreator.h>
+#include <ucf/services/AccountService/IAccountService.h>
+#include <ucf/services/ClientInfoService/ClientInfoServiceCreator.h>
+#include <ucf/services/ClientInfoService/IClientInfoService.h>
+#include <ucf/services/DataWarehouseSchema/DataWarehouseSchemas.h>
+#include <ucf/services/DataWarehouseService/DatabaseDataValue.h>
+#include <ucf/services/DataWarehouseService/DataWarehouseServiceCreator.h>
+#include <ucf/services/DataWarehouseService/IDataWarehouseService.h>
 #include <ucf/services/FeatureSettingsService/FeatureSettingsServiceCreator.h>
 #include <ucf/services/FeatureSettingsService/IFeatureSettingsService.h>
+
+#include "AccountTestStorage.h"
+
+namespace {
+
+using namespace ucf::service;
+
+struct Settings
+{
+    model::ScreenshotFeatureSettings screenshot;
+    model::RecordingFeatureSettings recording;
+};
+
+Settings readSettings(const IFeatureSettingsService& service)
+{
+    return {service.getScreenshotSettings(), service.getRecordingSettings()};
+}
+
+void checkSettings(const Settings& actual, const Settings& expected)
+{
+    CHECK(actual.screenshot.outputDirectory == expected.screenshot.outputDirectory);
+    CHECK(actual.screenshot.imageFormat == expected.screenshot.imageFormat);
+    CHECK(actual.screenshot.jpegQuality == expected.screenshot.jpegQuality);
+    CHECK(actual.screenshot.captureDelay == expected.screenshot.captureDelay);
+    CHECK(actual.screenshot.addTimestamp == expected.screenshot.addTimestamp);
+    CHECK(actual.recording.outputDirectory == expected.recording.outputDirectory);
+    CHECK(actual.recording.videoFormat == expected.recording.videoFormat);
+    CHECK(actual.recording.framesPerSecond == expected.recording.framesPerSecond);
+    CHECK(actual.recording.enableMicrophone == expected.recording.enableMicrophone);
+    CHECK(actual.recording.enableSystemAudio == expected.recording.enableSystemAudio);
+    CHECK(actual.recording.micDeviceId == expected.recording.micDeviceId);
+    CHECK(actual.recording.systemAudioDeviceId == expected.recording.systemAudioDeviceId);
+}
+
+class SettingsObserver final : public IFeatureSettingsServiceCallback
+{
+public:
+    explicit SettingsObserver(const IFeatureSettingsService& service) : mService(service) {}
+
+    void onFeatureSettingsReady() override { readySettings.push_back(readSettings(mService)); }
+    void onScreenshotSettingsChanged(const model::ScreenshotFeatureSettings&) override {}
+    void onRecordingSettingsChanged(const model::RecordingFeatureSettings&) override {}
+
+    std::vector<Settings> readySettings;
+
+private:
+    const IFeatureSettingsService& mService;
+};
+
+struct SettingsRuntime
+{
+    const std::shared_ptr<ucf::framework::ICoreFramework> core = ucf::framework::createCoreFramework();
+    const std::shared_ptr<IDataWarehouseService> warehouse = impl::createDataWarehouseService(core);
+    const std::shared_ptr<IClientInfoService> clientInfo = impl::createClientInfoService(core);
+    const std::shared_ptr<IAccountService> account = impl::createAccountService(core);
+    const std::shared_ptr<IFeatureSettingsService> settings = impl::createFeatureSettingsService(core);
+
+    SettingsRuntime()
+    {
+        core->initCoreFramework();
+        core->registerService<IDataWarehouseService>(warehouse);
+        core->registerService<IClientInfoService>(clientInfo);
+        core->registerService<IAccountService>(account);
+        core->registerService<IFeatureSettingsService>(settings);
+        core->initServices();
+    }
+
+    ~SettingsRuntime() { core->exitCoreFramework(); }
+};
+
+} // namespace
 
 TEST_CASE("FeatureSettingsService can be created through its public creator", "[FeatureSettingsService]")
 {
@@ -12,4 +97,84 @@ TEST_CASE("FeatureSettingsService can be created through its public creator", "[
     auto service = ucf::service::impl::createFeatureSettingsService(fakeCoreFramework);
     REQUIRE(service != nullptr);
     REQUIRE(service->getServiceName() == "FeatureSettingsService");
+}
+
+TEST_CASE("FeatureSettingsService reloads isolated screenshot and recording settings", "[FeatureSettingsService][Integration]")
+{
+    using db::schema::RecordingSettingsTable;
+    using db::schema::ScreenshotSettingsTable;
+
+    const test::TemporaryDirectory storage;
+    const test::ScopedStorageRoot storageRoot{storage.path};
+    const SettingsRuntime runtime;
+    const auto observer = std::make_shared<SettingsObserver>(*runtime.settings);
+    runtime.settings->registerCallback(observer);
+    REQUIRE(runtime.clientInfo->initializeAppClient());
+    CHECK(observer->readySettings.empty());
+    checkSettings(readSettings(*runtime.settings), {});
+
+    const auto userA = runtime.account->createLocalProfile();
+    const auto userB = runtime.account->createLocalProfile();
+    REQUIRE(userA);
+    REQUIRE(userB);
+
+    const Settings settingsA{
+        {"screenshots-a", "jpg", 68, 4, false},
+        {"recordings-a", "webm", 60, true, false, "mic-a", "system-a"}
+    };
+    const Settings settingsB{
+        {"screenshots-b", "bmp", 82, 2, true},
+        {"recordings-b", "mov", 15, false, true, "mic-b", "system-b"}
+    };
+
+    CHECK_FALSE(runtime.settings->updateScreenshotSettings(settingsA.screenshot));
+    CHECK_FALSE(runtime.settings->updateRecordingSettings(settingsA.recording));
+
+    REQUIRE(runtime.account->loginLocalProfile(*userA, false) == LocalLoginResult::SignedIn);
+    REQUIRE(observer->readySettings.size() == 1);
+    checkSettings(observer->readySettings.back(), {});
+    REQUIRE(runtime.settings->updateScreenshotSettings(settingsA.screenshot));
+    REQUIRE(runtime.settings->updateRecordingSettings(settingsA.recording));
+
+    REQUIRE(runtime.account->logout() == LogoutResult::SignedOut);
+    CHECK_FALSE(runtime.settings->updateScreenshotSettings(settingsB.screenshot));
+    CHECK_FALSE(runtime.settings->updateRecordingSettings(settingsB.recording));
+    checkSettings(readSettings(*runtime.settings), {});
+    CHECK(observer->readySettings.size() == 1);
+
+    REQUIRE(runtime.account->loginLocalProfile(*userB, false) == LocalLoginResult::SignedIn);
+    REQUIRE(observer->readySettings.size() == 2);
+    checkSettings(observer->readySettings.back(), {});
+    REQUIRE(runtime.settings->updateScreenshotSettings(settingsB.screenshot));
+    REQUIRE(runtime.settings->updateRecordingSettings(settingsB.recording));
+    checkSettings(readSettings(*runtime.settings), settingsB);
+    REQUIRE(runtime.account->logout() == LogoutResult::SignedOut);
+
+    REQUIRE(runtime.account->loginLocalProfile(*userA, false) == LocalLoginResult::SignedIn);
+    REQUIRE(observer->readySettings.size() == 3);
+    checkSettings(observer->readySettings.back(), settingsA);
+
+    const auto sessionA = runtime.account->currentSession();
+    REQUIRE(sessionA);
+    // Change each persisted row without touching the live settings to prove a fresh read.
+    REQUIRE(runtime.warehouse->updateInDatabase(sessionA->dbId, ScreenshotSettingsTable::TableName,
+        {ScreenshotSettingsTable::JpegQualityField}, {model::DatabaseDataValue{73}},
+        {{ScreenshotSettingsTable::SettingsIdentifierField, "default", model::DBOperatorType::Equal}}) == 1);
+    REQUIRE(runtime.warehouse->updateInDatabase(sessionA->dbId, RecordingSettingsTable::TableName,
+        {RecordingSettingsTable::FramesPerSecondField}, {model::DatabaseDataValue{30}},
+        {{RecordingSettingsTable::SettingsIdentifierField, "default", model::DBOperatorType::Equal}}) == 1);
+    checkSettings(readSettings(*runtime.settings), settingsA);
+
+    REQUIRE(runtime.account->logout() == LogoutResult::SignedOut);
+    REQUIRE(runtime.account->loginLocalProfile(*userA, false) == LocalLoginResult::SignedIn);
+    REQUIRE(observer->readySettings.size() == 4);
+    auto persistedA = settingsA;
+    persistedA.screenshot.jpegQuality = 73;
+    persistedA.recording.framesPerSecond = 30;
+    checkSettings(observer->readySettings.back(), persistedA);
+
+    REQUIRE(runtime.account->logout() == LogoutResult::SignedOut);
+    REQUIRE(runtime.account->loginLocalProfile(*userB, false) == LocalLoginResult::SignedIn);
+    REQUIRE(observer->readySettings.size() == 5);
+    checkSettings(observer->readySettings.back(), settingsB);
 }

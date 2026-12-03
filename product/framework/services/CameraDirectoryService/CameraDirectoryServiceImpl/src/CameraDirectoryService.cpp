@@ -5,7 +5,6 @@
 #include <ucf/services/CameraDirectoryService/CameraDirectoryServiceCreator.h>
 #include <ucf/services/DataWarehouseService/IDataWarehouseService.h>
 #include <ucf/services/MediaService/IMediaService.h>
-#include <ucf/services/ClientInfoService/IClientInfoService.h>
 
 #include "CameraDirectoryManager.h"
 #include "CameraDirectoryServiceLogger.h"
@@ -90,7 +89,7 @@ void CameraDirectoryService::initService()
         coreFramework->registerCallback(self);
         if (auto accountService = coreFramework->getService<IAccountService>().lock())
         {
-            mDataPrivate->getManager().setSubscription(CameraDirectoryManager::Subscription::Account);
+            mDataPrivate->getManager().activate();
             accountService->registerCallback(self);
             if (const auto session = accountService->currentSession())
             {
@@ -99,34 +98,23 @@ void CameraDirectoryService::initService()
         }
         else
         {
-            mDataPrivate->getManager().setSubscription(CameraDirectoryManager::Subscription::Legacy);
-            if (auto dataWarehouseService = coreFramework->getService<IDataWarehouseService>().lock())
-            {
-                dataWarehouseService->registerCallback(self);
-            }
+            SERVICE_LOG_ERROR("initService: AccountService unavailable");
         }
     }
 }
 
 void CameraDirectoryService::deinitService()
 {
-    const auto subscription = mDataPrivate->getManager().deactivate();
+    const bool wasSubscribed = mDataPrivate->getManager().deactivate();
     const auto self = shared_from_this();
     if (const auto coreFramework = mDataPrivate->getCoreFramework().lock())
     {
         coreFramework->unRegisterCallback(self);
-        if (subscription == CameraDirectoryManager::Subscription::Account)
+        if (wasSubscribed)
         {
             if (const auto account = coreFramework->getService<IAccountService>().lock())
             {
                 account->unRegisterCallback(self);
-            }
-        }
-        else if (subscription == CameraDirectoryManager::Subscription::Legacy)
-        {
-            if (const auto warehouse = coreFramework->getService<IDataWarehouseService>().lock())
-            {
-                warehouse->unRegisterCallback(self);
             }
         }
     }
@@ -142,8 +130,7 @@ std::vector<ServiceDependency> CameraDirectoryService::dependencies() const
     return {
         { std::type_index(typeid(IMediaService)), DependencyKind::Required },
         { std::type_index(typeid(IDataWarehouseService)), DependencyKind::Required },
-        { std::type_index(typeid(IClientInfoService)), DependencyKind::Required },
-        { std::type_index(typeid(IAccountService)), DependencyKind::Optional }
+        { std::type_index(typeid(IAccountService)), DependencyKind::Required }
     };
 }
 
@@ -155,11 +142,6 @@ void CameraDirectoryService::onServiceInitialized()
 void CameraDirectoryService::onCoreFrameworkExit()
 {
     SERVICE_LOG_DEBUG("CoreFramework exit notification received");
-}
-
-void CameraDirectoryService::OnDatabaseInitialized(const std::string& dbId)
-{
-    mDataPrivate->getManager().bindLegacyDatabase(dbId);
 }
 
 void CameraDirectoryService::onUserSessionReady(const UserSession& session)

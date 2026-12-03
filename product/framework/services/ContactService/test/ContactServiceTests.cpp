@@ -8,7 +8,6 @@
 #include <vector>
 
 #include <fakes/ucf/CoreFramework/FakeCoreFramework.h>
-#include <fakes/ucf/services/FakeClientInfoService.h>
 #include <fakes/ucf/services/FakeDataWarehouseService.h>
 #include <fakes/ucf/services/FakeNetworkService.h>
 #include <ucf/CoreFramework/CoreFrameworkCreator.h>
@@ -24,7 +23,6 @@
 #include <ucf/services/DataWarehouseService/DatabaseDataRecord.h>
 #include <ucf/services/DataWarehouseService/DataWarehouseServiceCreator.h>
 #include <ucf/services/DataWarehouseService/IDataWarehouseService.h>
-#include <ucf/services/DataWarehouseService/IDataWarehouseServiceCallback.h>
 #include <ucf/utilities/NotificationHelper/NotificationHelper.h>
 
 #include "AccountTestStorage.h"
@@ -113,8 +111,16 @@ class TestAccountSessions final
 {
 public:
     std::string getServiceName() const override { return "TestAccountSessions"; }
+    std::vector<std::string> listLocalProfiles() const override { return {}; }
     std::optional<std::string> createLocalProfile() override { return std::nullopt; }
     std::optional<ucf::service::UserSession> currentSession() const override { return mSession; }
+
+    void tryAutoLogin() override
+    {
+        using ucf::service::AutoLoginEvent;
+        fireNotification(&ucf::service::IAccountServiceCallback::onAutoLoginEvent,
+            mSession ? AutoLoginEvent::AlreadySignedIn : AutoLoginEvent::NoRememberedAccount);
+    }
 
     ucf::service::LocalLoginResult loginLocalProfile(const std::string& userId, bool) override
     {
@@ -186,14 +192,22 @@ TEST_CASE("ContactService can be created through its public creator", "[ContactS
 
 TEST_CASE("ContactService preserves person profile fields", "[ContactService][Person]")
 {
-    using ContactStatus = ucf::service::model::IContact::ContactStatus;
-    using Gender = ucf::service::model::IPersonContact::Gender;
+    using namespace ucf::service;
+    using ContactStatus = model::IContact::ContactStatus;
+    using Gender = model::IPersonContact::Gender;
 
     auto fakeCoreFramework = std::make_shared<ucf::framework::fakes::FakeCoreFramework>();
+    const auto account = std::make_shared<TestAccountSessions>();
     ALLOW_CALL(*fakeCoreFramework, getServiceInternal(ANY(std::type_index)))
-        .RETURN(ucf::service::IServicePtr{});
-    auto service = ucf::service::impl::createContactService(fakeCoreFramework);
+        .WITH(_1 == std::type_index(typeid(IAccountService)))
+        .RETURN(std::static_pointer_cast<IService>(account));
+    ALLOW_CALL(*fakeCoreFramework, getServiceInternal(ANY(std::type_index)))
+        .WITH(_1 == std::type_index(typeid(IDataWarehouseService)))
+        .RETURN(IServicePtr{});
+    auto service = impl::createContactService(fakeCoreFramework);
     REQUIRE(service != nullptr);
+    service->initComponent();
+    REQUIRE(account->loginLocalProfile("profile-a", false) == LocalLoginResult::SignedIn);
 
     service->addPersonContacts({
         std::make_shared<TestPersonContact>(
@@ -237,36 +251,36 @@ TEST_CASE("ContactService preserves person profile fields", "[ContactService][Pe
     REQUIRE(stored->getPhone() == "+44 20 1111 1111");
     REQUIRE(stored->getEmail() == "ada.byron@example.com");
     REQUIRE(stored->getContactStatus() == ContactStatus::Inactive);
+    service->deinitComponent();
 }
 
 TEST_CASE("ContactService keeps memory changes and reports persistence failures", "[ContactService][Persistence]")
 {
+    using namespace ucf::service;
+
     auto fakeCoreFramework = std::make_shared<ucf::framework::fakes::FakeCoreFramework>();
-    auto fakeClientInfoService = std::make_shared<ucf::service::fakes::FakeClientInfoService>();
-    auto fakeDataWarehouseService = std::make_shared<ucf::service::fakes::FakeDataWarehouseService>();
+    const auto account = std::make_shared<TestAccountSessions>();
+    auto fakeDataWarehouseService = std::make_shared<fakes::FakeDataWarehouseService>();
     ALLOW_CALL(*fakeCoreFramework, getServiceInternal(ANY(std::type_index)))
-        .WITH(_1 == std::type_index(typeid(ucf::service::IClientInfoService)))
-        .RETURN(std::static_pointer_cast<ucf::service::IService>(fakeClientInfoService));
+        .WITH(_1 == std::type_index(typeid(IDataWarehouseService)))
+        .RETURN(std::static_pointer_cast<IService>(fakeDataWarehouseService));
     ALLOW_CALL(*fakeCoreFramework, getServiceInternal(ANY(std::type_index)))
-        .WITH(_1 == std::type_index(typeid(ucf::service::IDataWarehouseService)))
-        .RETURN(std::static_pointer_cast<ucf::service::IService>(fakeDataWarehouseService));
-    ALLOW_CALL(*fakeCoreFramework, getServiceInternal(ANY(std::type_index)))
-        .WITH(_1 == std::type_index(typeid(ucf::service::IAccountService)))
-        .RETURN(ucf::service::IServicePtr{});
-    ALLOW_CALL(*fakeClientInfoService, getSharedDBConfig()).RETURN(ucf::service::model::SqliteDBConfig{"contact-db", ""});
+        .WITH(_1 == std::type_index(typeid(IAccountService)))
+        .RETURN(std::static_pointer_cast<IService>(account));
     ALLOW_CALL(*fakeDataWarehouseService,
-               fetchFromDatabase(ANY(std::string), ANY(std::string), ANY(ucf::service::model::DBColumnFields),
-                                 ANY(ucf::service::model::ListsOfWhereCondition), ANY(ucf::service::model::DatabaseDataRecordsCallback),
+               fetchFromDatabase(ANY(std::string), ANY(std::string), ANY(model::DBColumnFields),
+                                 ANY(model::ListsOfWhereCondition), ANY(model::DatabaseDataRecordsCallback),
                                  ANY(int), ANY(std::source_location)))
-        .LR_SIDE_EFFECT(_5(ucf::service::model::DatabaseDataRecords{}));
-    ALLOW_CALL(*fakeDataWarehouseService, atomicWrite(ANY(std::string), ANY(std::function<bool()>))).RETURN(false);
-    auto service = ucf::service::impl::createContactService(fakeCoreFramework);
+        .WITH(_1 == "user:profile-a")
+        .LR_SIDE_EFFECT(_5(model::DatabaseDataRecords{}));
+    ALLOW_CALL(*fakeDataWarehouseService, atomicWrite(ANY(std::string), ANY(std::function<bool()>)))
+        .WITH(_1 == "user:profile-a")
+        .RETURN(false);
+    auto service = impl::createContactService(fakeCoreFramework);
     auto callback = std::make_shared<TestContactCallback>();
     service->registerCallback(callback);
     service->initComponent();
-    auto databaseCallback = std::dynamic_pointer_cast<ucf::service::IDataWarehouseServiceCallback>(service);
-    REQUIRE(databaseCallback != nullptr);
-    databaseCallback->OnDatabaseInitialized("contact-db");
+    REQUIRE(account->loginLocalProfile("profile-a", false) == LocalLoginResult::SignedIn);
 
     service->addPersonContacts({std::make_shared<TestPersonContact>("person-2", "Grace Hopper", "Grace", "Hopper", TestPersonContact::Gender::Female, "", "grace@example.com")});
 
@@ -300,7 +314,7 @@ TEST_CASE("ContactService keeps SQLite contacts separate across account sessions
         CHECK_FALSE(runtime.contacts->isContactDirectoryReady());
     };
     runtime.contacts->registerCallback(callback);
-    REQUIRE(runtime.clientInfo->initializeSharedDatabase());
+    REQUIRE(runtime.clientInfo->initializeAppClient());
 
     const std::string contactId = "person-1";
     const auto add = [&](const std::string& name) {

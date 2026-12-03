@@ -24,8 +24,10 @@ struct WebViewInitOptions
     // Writable directory where the backend stores its per-instance browsing
     // data (cache, cookies, local storage). Required by WebView2 on Windows;
     // its default location sits next to the executable, which is typically not
-    // writable (e.g. under "Program Files"). Ignored by backends that manage
-    // their own data store (WKWebView, stub). Empty means the backend default.
+    // writable (e.g. under "Program Files"). On macOS 14+ the absolute path
+    // identifies a persistent WebKit data store whose files are managed by
+    // WebKit. Requesting such a store on older macOS fails initialization.
+    // Empty means the backend default.
     std::string userDataFolder;
     bool allowPopups = false;
     // Declarative network access policy enforced at the network layer. When set,

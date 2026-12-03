@@ -6,12 +6,16 @@
 #include <ucf/services/DataWarehouseService/DatabaseDataRecord.h>
 #include <ucf/services/DataWarehouseService/DatabaseDataValue.h>
 #include <ucf/services/DataWarehouseService/IDataWarehouseService.h>
+#include <ucf/utilities/FilePathUtils/FilePathUtils.h>
 
 #include "ClientInfoServiceLogger.h"
 
 namespace ucf::service {
 
 namespace {
+constexpr const char* kSharedDatabaseId = "shared";
+constexpr const char* kDatabaseFileName = "shared_database.db";
+
 constexpr const char* kLanguageKey = "Language";
 constexpr const char* kThemeKey    = "Theme";
 } // namespace
@@ -19,6 +23,24 @@ constexpr const char* kThemeKey    = "Theme";
 ClientInfoDBAccess::ClientInfoDBAccess(ucf::framework::ICoreFrameworkWPtr coreFramework)
     : mCoreFrameworkWPtr(coreFramework)
 {
+}
+
+std::optional<std::string> ClientInfoDBAccess::openSharedDatabase(const std::filesystem::path& appDataRoot) const
+{
+    const auto coreFramework = mCoreFrameworkWPtr.lock();
+    const auto warehouse = coreFramework ? coreFramework->getService<IDataWarehouseService>().lock() : nullptr;
+    if (!warehouse)
+    {
+        return std::nullopt;
+    }
+
+    const auto path = appDataRoot / "shared" / kDatabaseFileName;
+    const model::SqliteDBConfig config{kSharedDatabaseId, ucf::utilities::FilePathUtils::utf8FromPath(path)};
+    if (warehouse->initializeDB(config, db::schema::sharedDatabaseTables()) == InitializeDBResult::Failed)
+    {
+        return std::nullopt;
+    }
+    return config.getDBId();
 }
 
 void ClientInfoDBAccess::setDatabaseId(const std::string& dbId)

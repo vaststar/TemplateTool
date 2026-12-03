@@ -56,11 +56,8 @@ public:
     std::vector<std::string>            removeCameraRelations(const std::vector<std::string>& relationIds);
 
     // ===== Lifecycle =====
-    enum class Subscription { Legacy, Account, Inactive };
-
-    void setSubscription(Subscription subscription);
-    Subscription deactivate();
-    void bindLegacyDatabase(const std::string& dbId);
+    void activate();
+    bool deactivate();
     void onUserSessionReady(const UserSession& session);
     void onUserSessionEnded(const UserSession& session);
     void loadCameraDirectory();
@@ -69,7 +66,6 @@ public:
 private:
     enum class LoadStage { Uninit, DbBound, Loading, Ready };
 
-    std::string legacyDatabaseId() const;
     std::optional<UserSession> accountSession() const;
     std::optional<UserSession> selectedDirectoryLocked() const;
     bool isSelected(const UserSession& session) const;
@@ -84,11 +80,9 @@ private:
     const ucf::framework::ICoreFrameworkWPtr mCoreFrameworkWPtr;
     const std::unique_ptr<CameraDirectoryModel> mCameraDirectoryModel;
     mutable std::mutex mMutex;
-    Subscription mSubscription = Subscription::Legacy;
+    bool mAccountCallbacksEnabled = false;
     LoadStage mLoadStage = LoadStage::Uninit;
     std::optional<UserSession> mSession;
-    std::string mLegacyDbId;
-    bool mLegacyLoadPending = false;
     std::size_t mLoadAttempt = 0;
 };
 

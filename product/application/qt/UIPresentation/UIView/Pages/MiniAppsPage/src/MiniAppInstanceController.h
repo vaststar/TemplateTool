@@ -39,10 +39,13 @@ public:
     // Native web-view window handle to embed, or 0 if the runtime has not
     // started or exposes no embeddable backend. Valid after runtimeStarted().
     std::uintptr_t nativeHostHandle() const;
+    bool isRuntimeCurrent() const;
+    void stop();
 
 signals:
     // Emitted once the runtime has started and nativeHostHandle() is available.
     void runtimeStarted();
+    void runtimeInvalidated();
     void loadFinished(bool ok);
     void loadFailed(int code, const QString& message);
 

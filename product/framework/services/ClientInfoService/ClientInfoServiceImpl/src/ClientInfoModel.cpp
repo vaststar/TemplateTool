@@ -54,48 +54,29 @@ void ClientInfoModel::setTheme(model::ThemeType themeType)
     notifySink(&IClientInfoNotificationSink::onClientThemeChanged, themeType);
 }
 
-void ClientInfoModel::reportInitializationFailure(ClientInfoLoadError error)
+std::optional<std::string> ClientInfoModel::openSharedDatabase(const std::filesystem::path& appDataRoot) const
 {
-    const auto stage = mLoadStage.load();
-    if (stage == LoadStage::Loading || stage == LoadStage::Ready)
-    {
-        return;
-    }
-    SERVICE_LOG_ERROR("ClientInfo initialization failed, error:" << static_cast<int>(error));
-    notifySink(&IClientInfoNotificationSink::onClientInfoLoadFailed, error);
+    return mDBAccess->openSharedDatabase(appDataRoot);
+}
+
+void ClientInfoModel::loadSharedDatabaseSettings(const std::string& dbId)
+{
+    bindDatabase(dbId);
+    loadSettings();
 }
 
 void ClientInfoModel::bindDatabase(const std::string& dbId)
 {
-    if (auto expected = LoadStage::Uninit; !mLoadStage.compare_exchange_strong(expected, LoadStage::DbBound))
-    {
-        SERVICE_LOG_DEBUG(
-            "Database binding skipped: model has already left the uninitialized stage"
-            ", currentStage: "
-            << static_cast<int>(expected));
-        return;
-    }
-    mDBAccess->setDatabaseId(dbId);
-    SERVICE_LOG_DEBUG(
-        "ClientInfoModel database bound, databaseId: " << dbId);
-
-    if (mLoadPending.exchange(false))
-    {
-        SERVICE_LOG_DEBUG("bindDatabase auto-promoting pending loadSettings");
-        loadSettings();
-    }
+    std::call_once(mDatabaseBinding, [this, &dbId] {
+        mDBAccess->setDatabaseId(dbId);
+        mLoadStage.store(LoadStage::DbBound);
+        SERVICE_LOG_DEBUG("ClientInfoModel database bound, databaseId: " << dbId);
+    });
 }
 
 void ClientInfoModel::loadSettings()
 {
-
-    if (auto stage = mLoadStage.load(); stage == LoadStage::Uninit)
-    {
-        mLoadPending.store(true);
-        SERVICE_LOG_DEBUG("loadSettings deferred: database not bound yet, pending=true");
-        return;
-    }
-    else if (stage == LoadStage::Loading || stage == LoadStage::Ready)
+    if (auto stage = mLoadStage.load(); stage != LoadStage::DbBound && stage != LoadStage::Failed)
     {
         SERVICE_LOG_DEBUG("loadSettings ignored, stage:" << static_cast<int>(stage));
         return;

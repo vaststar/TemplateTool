@@ -51,8 +51,7 @@ public:
 
     // ===== Lifecycle =====
     // Load the current directory. Account sessions load automatically when ready.
-    // Signed-out calls are ignored. On the legacy path, a call before the shared database
-    // is ready is deferred. Calls while loading or ready are idempotent.
+    // Signed-out calls are ignored. Calls while loading or ready are idempotent.
     virtual void loadCameraDirectory() = 0;
 
     // True when the current directory is loaded. Late subscribers can use this

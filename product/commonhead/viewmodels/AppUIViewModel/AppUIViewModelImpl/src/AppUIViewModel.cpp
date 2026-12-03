@@ -57,8 +57,7 @@ void AppUIViewModel::init()
         return;
     }
 
-    // Register first so we do not miss the Ready event between the
-    // isReady probe and the initializeAppClient call.
+    // Register before probing readiness or starting initialization.
     clientInfoService->registerCallback(shared_from_this());
     if (clientInfoService->isClientInfoReady())
     {
@@ -70,7 +69,10 @@ void AppUIViewModel::init()
 
     APP_UI_VIEW_MODEL_LOG_DEBUG(
         "AppUIViewModel::init: requesting ClientInfoService initialization");
-    clientInfoService->initializeAppClient();
+    if (!clientInfoService->initializeAppClient())
+    {
+        publishInitializationFailure("Shared database initialization failed");
+    }
 }
 
 void AppUIViewModel::onClientInfoReady()

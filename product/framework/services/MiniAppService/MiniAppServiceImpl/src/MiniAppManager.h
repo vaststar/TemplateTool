@@ -8,8 +8,11 @@
 #include <vector>
 
 #include <ucf/utilities/SinkNotifier/SinkNotifier.h>
+#include <ucf/services/AccountService/AccountTypes.h>
+#include <ucf/services/MiniAppService/MiniAppLaunchContext.h>
 #include <ucf/services/MiniAppService/MiniAppManifest.h>
 
+#include "MiniAppModel.h"
 #include "MiniAppNotificationSink.h"
 
 namespace ucf::framework {
@@ -19,10 +22,9 @@ namespace ucf::framework {
 
 namespace ucf::service {
 
-/// Owns all mini-app filesystem/domain logic. Keeps an in-memory snapshot of
-/// installed apps (rebuilt by rescan()) and resolves per-app isolated
-/// directories via IClientInfoService path roots. Fires state-change events
-/// upward to the MiniAppService via the SinkNotifier mechanism.
+class IClientInfoService;
+
+/// Owns the active session and reports model changes through the sink.
 class MiniAppManager final : public ucf::utilities::SinkNotifier<IMiniAppNotificationSink>
 {
 public:
@@ -41,6 +43,11 @@ public:
     /// True once the first rescan() has completed.
     [[nodiscard]] bool isReady() const;
 
+    void activate();
+    void deactivate();
+    void onUserSessionReady(const UserSession& session);
+    [[nodiscard]] bool onUserSessionEnded(const UserSession& session);
+
     [[nodiscard]] std::vector<model::MiniAppManifest> listInstalledApps() const;
     [[nodiscard]] std::optional<model::MiniAppManifest> getApp(const std::string& id) const;
 
@@ -49,7 +56,7 @@ public:
     /// onMiniAppInstallFailed with the reason.
     void installFromDirectory(const std::string& sourceDirectory);
 
-    /// Uninstall an app: removes its dirs and drops it from the in-memory
+    /// Uninstall an app: removes its package and drops it from the in-memory
     /// snapshot. On success fires onMiniAppUninstalled; on failure fires
     /// onMiniAppUninstallFailed with the reason.
     void uninstall(const std::string& id);
@@ -58,25 +65,27 @@ public:
     [[nodiscard]] std::string getAppStorageDir(const std::string& id) const;
     [[nodiscard]] std::string getAppCacheDir(const std::string& id) const;
 
+    [[nodiscard]] std::optional<MiniAppLaunchContext> prepareLaunch(const std::string& appId) const;
+    [[nodiscard]] bool isRuntimeSessionCurrent(const std::string& sessionId) const;
+
     /// Resolve the app's icon file to an absolute path from the manifest's
     /// package-relative icon field. Returns "" if there is no icon, the icon
     /// field is unsafe (absolute or contains ".."), or the file is missing.
     [[nodiscard]] std::string getAppIconPath(const std::string& id) const;
 
 private:
-    [[nodiscard]] std::string packagesRoot() const;
-    [[nodiscard]] std::string storageRoot() const;
-    [[nodiscard]] std::string cacheRoot() const;
-
-    /// Read + parse + validate a single package directory's manifest.json.
-    /// Returns nullopt (with a logged warning) if missing or invalid.
-    [[nodiscard]] std::optional<model::MiniAppManifest> loadManifest(
-        const std::string& packageDir, const std::string& expectedId) const;
+    [[nodiscard]] std::shared_ptr<IClientInfoService> lockClientInfoService() const;
+    [[nodiscard]] std::string appDataRoot() const;
+    [[nodiscard]] std::optional<UserSession> accountSession() const;
+    [[nodiscard]] std::optional<UserSession> selectedSession() const;
+    [[nodiscard]] std::string accountAppDirectory(const std::string& id, MiniAppModel::DirectoryKind kind) const;
 
 private:
     const ucf::framework::ICoreFrameworkWPtr mCoreFrameworkWPtr;
+    const std::unique_ptr<MiniAppModel> mMiniAppModel;
     mutable std::mutex mMutex;
-    std::vector<model::MiniAppManifest> mInstalledApps;
+    std::optional<UserSession> mSession;
+    bool mAccountCallbacksEnabled = false;
     std::atomic<bool> mReady{false};
 };
 

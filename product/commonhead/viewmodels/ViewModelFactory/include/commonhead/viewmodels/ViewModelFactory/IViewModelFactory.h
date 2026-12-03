@@ -13,6 +13,7 @@ namespace commonHead::viewModels::model { enum class PermissionKind; }
 
 namespace commonHead::viewModels{
     class IAppUIViewModel;
+    class IAccountViewModel;
     class IClientInfoViewModel;
     class IPermissionViewModel;
     class IContactListViewModel;
@@ -70,6 +71,7 @@ public:
     [[nodiscard]] virtual std::shared_ptr<commonHead::viewModels::IUpgradeViewModel> createUpgradeViewModelInstance() const = 0;
     [[nodiscard]] virtual std::shared_ptr<commonHead::viewModels::IMiniAppListViewModel> createMiniAppListViewModelInstance() const = 0;
     [[nodiscard]] virtual std::shared_ptr<commonHead::viewModels::IMiniAppRuntimeViewModel> createMiniAppRuntimeViewModelInstance() const = 0;
+    [[nodiscard]] virtual std::shared_ptr<commonHead::viewModels::IAccountViewModel> createAccountViewModelInstance() const = 0;
 
 public:
     static std::shared_ptr<IViewModelFactory> createInstance(commonHead::ICommonHeadFrameworkWPtr commonHeadFramework);

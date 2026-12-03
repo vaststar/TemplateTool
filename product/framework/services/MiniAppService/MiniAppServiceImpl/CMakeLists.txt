@@ -16,6 +16,8 @@ set(MODULE_SOURCE_PRIVATE
     src/MiniAppNotificationSink.h
     src/MiniAppManager.h
     src/MiniAppManager.cpp
+    src/MiniAppModel.h
+    src/MiniAppModel.cpp
 )
 set(MODULE_DEPENDENCIES_PUBLIC
     MiniAppServiceApi
@@ -23,9 +25,11 @@ set(MODULE_DEPENDENCIES_PUBLIC
 set(MODULE_DEPENDENCIES_PRIVATE
     CoreFrameworkApi
     ClientInfoServiceApi
+    AccountServiceApi
     FilePathUtils
     JsonUtils
     SinkNotifier
+    UUIDUtils
     LoggerUtils
 )
 set(MODULE_BUILD_INTERFACE_DIR ${MODULE_HEADER_BASE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/src)

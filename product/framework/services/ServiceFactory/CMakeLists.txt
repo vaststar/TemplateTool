@@ -29,6 +29,7 @@ set(MODULE_DEPENDENCIES_PRIVATE
     ImageServiceImpl
     ContactServiceImpl
     NetworkServiceImpl
+    AccountServiceImpl
     ClientInfoServiceImpl
     DataWarehouseServiceImpl
     InvocationServiceImpl

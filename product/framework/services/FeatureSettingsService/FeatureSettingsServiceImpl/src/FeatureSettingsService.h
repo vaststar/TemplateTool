@@ -6,9 +6,9 @@
 
 #include <ucf/utilities/NotificationHelper/NotificationHelper.h>
 #include <ucf/CoreFramework/CoreFrameworkCallbackDefault.h>
+#include <ucf/services/AccountService/IAccountServiceCallback.h>
 #include <ucf/services/FeatureSettingsService/IFeatureSettingsService.h>
 #include <ucf/services/FeatureSettingsService/FeatureSettingsServiceImplExport.h>
-#include <ucf/services/DataWarehouseService/IDataWarehouseServiceCallback.h>
 
 namespace ucf::service {
 
@@ -16,7 +16,7 @@ class FEATURE_SETTINGS_SERVICE_IMPL_API FeatureSettingsService final
     : public virtual IFeatureSettingsService
     , public virtual ucf::utilities::NotificationHelper<IFeatureSettingsServiceCallback>
     , public ucf::framework::CoreFrameworkCallbackDefault
-    , public ucf::service::IDataWarehouseServiceCallback
+    , public IAccountServiceCallback
     , public std::enable_shared_from_this<FeatureSettingsService>
 {
 public:
@@ -36,9 +36,6 @@ public:
     virtual void onServiceInitialized() override;
     virtual void onCoreFrameworkExit() override;
 
-    // IDataWarehouseServiceCallback
-    virtual void OnDatabaseInitialized(const std::string& dbId) override;
-
     // IFeatureSettingsService
     virtual model::ScreenshotFeatureSettings getScreenshotSettings() const override;
     virtual bool updateScreenshotSettings(const model::ScreenshotFeatureSettings& screenshotSettings) override;
@@ -51,6 +48,9 @@ protected:
     virtual void deinitService() override;
 
 private:
+    void onUserSessionReady(const UserSession& session) override;
+    void onUserSessionEnded(const UserSession& session) override;
+
     class DataPrivate;
     std::unique_ptr<DataPrivate> mDataPrivate;
 };

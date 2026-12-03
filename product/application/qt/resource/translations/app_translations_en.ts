@@ -165,18 +165,18 @@ Close this terminal to cancel.</source>
 <context>
     <name>CameraDeleteDialog</name>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraDeleteDialog.qml" line="21"/>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraDeleteDialog.qml" line="59"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraDeleteDialog.qml" line="22"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraDeleteDialog.qml" line="60"/>
         <source>Delete</source>
         <translation>Delete</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraDeleteDialog.qml" line="39"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraDeleteDialog.qml" line="40"/>
         <source>Delete this item? Its children will be moved to the root.</source>
         <translation>Delete this item? Its children will be moved to the root.</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraDeleteDialog.qml" line="52"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraDeleteDialog.qml" line="53"/>
         <source>Cancel</source>
         <translation>Cancel</translation>
     </message>
@@ -197,7 +197,7 @@ Close this terminal to cancel.</source>
         <translation>Cameras</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraDirectoryTreePanel.qml" line="142"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraDirectoryTreePanel.qml" line="157"/>
         <source>Failed to load camera directory</source>
         <translation>Failed to load camera directory</translation>
     </message>
@@ -205,62 +205,62 @@ Close this terminal to cancel.</source>
 <context>
     <name>CameraEditDialog</name>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="37"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="38"/>
         <source>Add group</source>
         <translation>Add group</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="38"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="39"/>
         <source>Add camera</source>
         <translation>Add camera</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="39"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="40"/>
         <source>Rename</source>
         <translation>Rename</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="86"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="87"/>
         <source>Name</source>
         <translation>Name</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="102"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="103"/>
         <source>Local</source>
         <translation>Local</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="103"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="104"/>
         <source>Network</source>
         <translation>Network</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="123"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="124"/>
         <source>rtsp:// or http:// URL</source>
         <translation>rtsp:// or http:// URL</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="133"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="134"/>
         <source>Cancel</source>
         <translation>Cancel</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="140"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="141"/>
         <source>OK</source>
         <translation>OK</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="98"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="99"/>
         <source>Camera source</source>
         <translation>Camera source</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="110"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="111"/>
         <source>Local camera index</source>
         <translation>Local camera index</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="120"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraEditDialog.qml" line="121"/>
         <source>Camera URL</source>
         <translation>Camera URL</translation>
     </message>
@@ -276,22 +276,22 @@ Close this terminal to cancel.</source>
 <context>
     <name>CameraMonitorViewController</name>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/src/CameraMonitorViewController.cpp" line="168"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/src/CameraMonitorViewController.cpp" line="222"/>
         <source>Add group</source>
         <translation>Add group</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/src/CameraMonitorViewController.cpp" line="173"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/src/CameraMonitorViewController.cpp" line="227"/>
         <source>Add camera</source>
         <translation>Add camera</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/src/CameraMonitorViewController.cpp" line="183"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/src/CameraMonitorViewController.cpp" line="237"/>
         <source>Rename</source>
         <translation>Rename</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/src/CameraMonitorViewController.cpp" line="187"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/src/CameraMonitorViewController.cpp" line="241"/>
         <source>Delete</source>
         <translation>Delete</translation>
     </message>
@@ -299,7 +299,7 @@ Close this terminal to cancel.</source>
 <context>
     <name>CameraPreviewPanel</name>
     <message>
-        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraPreviewPanel.qml" line="100"/>
+        <location filename="../../UIPresentation/UIView/Features/CameraMonitorView/qml/CameraPreviewPanel.qml" line="115"/>
         <source>Slot %1 — empty</source>
         <translation>Slot %1 — empty</translation>
     </message>
@@ -730,11 +730,37 @@ Close this terminal to cancel.</source>
     </message>
 </context>
 <context>
+    <name>MainWindow</name>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindow/qml/MainWindow.qml" line="73"/>
+        <source>Could not sign out</source>
+        <translation>Could not sign out</translation>
+    </message>
+</context>
+<context>
+    <name>MainWindowController</name>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindow/src/MainWindowController.cpp" line="284"/>
+        <source>The account is busy. Try again.</source>
+        <translation>The account is busy. Try again.</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindow/src/MainWindowController.cpp" line="284"/>
+        <source>Try again.</source>
+        <translation>Try again.</translation>
+    </message>
+</context>
+<context>
     <name>MainWindowTitleBar</name>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindowTitleBar/qml/MainWindowTitleBar.qml" line="97"/>
+        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindowTitleBar/qml/MainWindowTitleBar.qml" line="102"/>
         <source>User avatar</source>
         <translation>User avatar</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindowTitleBar/qml/MainWindowTitleBar.qml" line="153"/>
+        <source>Sign out</source>
+        <translation>Sign out</translation>
     </message>
 </context>
 <context>
@@ -786,17 +812,17 @@ Close this terminal to cancel.</source>
 <context>
     <name>MiniAppListPageController</name>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/MiniAppsPage/src/MiniAppListPageController.cpp" line="176"/>
+        <location filename="../../UIPresentation/UIView/Pages/MiniAppsPage/src/MiniAppListPageController.cpp" line="182"/>
         <source>Uninstall Mini App</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/MiniAppsPage/src/MiniAppListPageController.cpp" line="177"/>
-        <source>Uninstall &quot;%1&quot;? This removes its package and data.</source>
-        <translation type="unfinished"></translation>
+        <location filename="../../UIPresentation/UIView/Pages/MiniAppsPage/src/MiniAppListPageController.cpp" line="183"/>
+        <source>Uninstall &quot;%1&quot;? The shared package will be removed.</source>
+        <translation>Uninstall &quot;%1&quot;? The shared package will be removed.</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/MiniAppsPage/src/MiniAppListPageController.cpp" line="178"/>
+        <location filename="../../UIPresentation/UIView/Pages/MiniAppsPage/src/MiniAppListPageController.cpp" line="184"/>
         <source>Uninstall</source>
         <translation type="unfinished"></translation>
     </message>
@@ -804,17 +830,17 @@ Close this terminal to cancel.</source>
 <context>
     <name>MiniAppsPage::MiniAppHostWindow</name>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/MiniAppsPage/src/MiniAppHostWindow.cpp" line="55"/>
+        <location filename="../../UIPresentation/UIView/Pages/MiniAppsPage/src/MiniAppHostWindow.cpp" line="60"/>
         <source>Loading %1…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/MiniAppsPage/src/MiniAppHostWindow.cpp" line="91"/>
+        <location filename="../../UIPresentation/UIView/Pages/MiniAppsPage/src/MiniAppHostWindow.cpp" line="128"/>
         <source>Failed to load (%1)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Pages/MiniAppsPage/src/MiniAppHostWindow.cpp" line="110"/>
+        <location filename="../../UIPresentation/UIView/Pages/MiniAppsPage/src/MiniAppHostWindow.cpp" line="147"/>
         <source>No web-view backend is available.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1760,6 +1786,63 @@ Double-click a rule to view details.</translation>
     </message>
 </context>
 <context>
+    <name>OnboardingController</name>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="137"/>
+        <source>Automatic sign-in failed. Sign in to continue.</source>
+        <translation>Automatic sign-in failed. Sign in to continue.</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="209"/>
+        <source>Could not create a local profile.</source>
+        <translation>Could not create a local profile.</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="228"/>
+        <source>Could not sign in. Try again.</source>
+        <translation>Could not sign in. Try again.</translation>
+    </message>
+</context>
+<context>
+    <name>OnboardingView</name>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="13"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="106"/>
+        <source>Sign in</source>
+        <translation>Sign in</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="49"/>
+        <source>Signing in…</source>
+        <translation>Signing in…</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="49"/>
+        <source>Checking sign-in status…</source>
+        <translation>Checking sign-in status…</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="62"/>
+        <source>Local profile</source>
+        <translation>Local profile</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="62"/>
+        <source>Create a local profile to continue.</source>
+        <translation>Create a local profile to continue.</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="78"/>
+        <source>Remember this profile</source>
+        <translation>Remember this profile</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="97"/>
+        <source>Create profile</source>
+        <translation>Create profile</translation>
+    </message>
+</context>
+<context>
     <name>PatternTestDialog</name>
     <message>
         <location filename="../../UIPresentation/UIView/Pages/ToolsPage/network/qml/PatternTestDialog.qml" line="25"/>
@@ -2113,7 +2196,7 @@ Double-click a rule to view details.</translation>
         <translation>my test window title bar</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindow/src/MainWindowController.cpp" line="70"/>
+        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindow/src/MainWindowController.cpp" line="71"/>
         <source>my test window aa</source>
         <translation>my test window aa</translation>
     </message>

@@ -20,7 +20,6 @@ BuildUnitTestModule(
         DataWarehouseServiceApi
         DataWarehouseServiceImpl
         FakeCoreFramework
-        FakeClientInfoService
         FakeDataWarehouseService
         FakeNetworkService
     TARGET_INCLUDE_FOLDER

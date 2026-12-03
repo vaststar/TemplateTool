@@ -61,8 +61,7 @@ public:
     std::vector<std::string> removeContactRelations(const std::vector<std::string>& relationIds);
 
     // ===== Lifecycle =====
-    void bindLegacyDatabase(const std::string& dbId);
-    void enableAccountSessions();
+    void clearSession();
     bool startSession(const UserSession& session);
     bool endSession(const UserSession& session);
     bool endPreviousSession(const UserSession& nextSession);
@@ -70,7 +69,6 @@ public:
     bool isContactDirectoryReady() const;
 
 private:
-    std::string legacyDatabaseId() const;
     void releaseSessionLocked();
     bool matchesSessionLocked(const UserSession& session) const;
     bool isCurrentSession(const UserSession& session) const;
@@ -84,9 +82,7 @@ private:
 
     // Keeps writes and session changes serialized, including the database call.
     mutable std::mutex mMutex;
-    // An empty scope is the legacy directory before its database-ready event.
-    std::optional<UserSession> mSession{std::in_place};
-    bool mUsesAccountSessions = false;
+    std::optional<UserSession> mSession;
 };
 
 } // namespace ucf::service

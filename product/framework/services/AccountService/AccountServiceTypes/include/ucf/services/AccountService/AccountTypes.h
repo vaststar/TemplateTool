@@ -4,6 +4,16 @@
 
 namespace ucf::service {
 
+enum class AutoLoginEvent
+{
+    Started,
+    SignedIn,
+    NoRememberedAccount,
+    AlreadySignedIn,
+    Failed,
+    Busy
+};
+
 enum class LocalLoginResult
 {
     Failed,

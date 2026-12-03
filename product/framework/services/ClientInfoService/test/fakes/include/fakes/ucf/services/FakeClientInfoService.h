@@ -2,7 +2,6 @@
 
 #include <trompeloeil.hpp>
 #include <ucf/services/ClientInfoService/IClientInfoService.h>
-#include <ucf/services/DataWarehouseService/DatabaseConfig.h>
 #include <ucf/utilities/NotificationHelper/NotificationHelper.h>
 
 namespace ucf::service::fakes {
@@ -39,12 +38,8 @@ public:
     MAKE_CONST_MOCK0(getCurrentThemeType, model::ThemeType(), override);
     MAKE_CONST_MOCK0(getSupportedThemeTypes, std::vector<model::ThemeType>(), override);
 
-    // IClientInfoService - Database
-    MAKE_CONST_MOCK0(getSharedDBConfig, model::SqliteDBConfig(), override);
-
     // IClientInfoService - App Initialization
-    MAKE_MOCK0(initializeAppClient, void(), override);
-    MAKE_MOCK0(initializeSharedDatabase, bool(), override);
+    MAKE_MOCK0(initializeAppClient, bool(), override);
     MAKE_CONST_MOCK0(isClientInfoReady, bool(), override);
 
     // IClientInfoService - Paths
@@ -54,9 +49,6 @@ public:
     MAKE_CONST_MOCK0(getAppHangStoragePath, std::string(), override);
     MAKE_CONST_MOCK0(getAppCacheStoragePath, std::string(), override);
     MAKE_CONST_MOCK0(getAppTempStoragePath, std::string(), override);
-    MAKE_CONST_MOCK0(getMiniAppPackageStoragePath, std::string(), override);
-    MAKE_CONST_MOCK0(getMiniAppDataStoragePath, std::string(), override);
-    MAKE_CONST_MOCK0(getMiniAppCacheStoragePath, std::string(), override);
     MAKE_CONST_MOCK0(getExecutablePath, std::string(), override);
     MAKE_CONST_MOCK0(getInstallDirectory, std::string(), override);
 

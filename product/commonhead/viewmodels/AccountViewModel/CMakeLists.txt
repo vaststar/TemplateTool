@@ -1,0 +1,3 @@
+add_subdirectory(AccountViewModelApi)
+add_subdirectory(AccountViewModelImpl)
+add_subdirectory(test)

@@ -1,5 +1,6 @@
 #include "MiniAppHostWindow.h"
 
+#include <QCloseEvent>
 #include <QLabel>
 #include <QStackedWidget>
 #include <QVBoxLayout>
@@ -51,11 +52,18 @@ MiniAppHostWindow::MiniAppHostWindow(const QString& appId, const QString& displa
                      this, &MiniAppHostWindow::onLoadFinished);
     QObject::connect(mController.get(), &MiniAppInstanceController::loadFailed,
                      this, &MiniAppHostWindow::onLoadFailed);
+    QObject::connect(mController.get(), &MiniAppInstanceController::runtimeInvalidated, this, [this] {
+        stopRuntime();
+        close();
+    });
 
     showLoading(tr("Loading %1…").arg(title));
 }
 
-MiniAppHostWindow::~MiniAppHostWindow() = default;
+MiniAppHostWindow::~MiniAppHostWindow()
+{
+    stopRuntime();
+}
 
 void MiniAppHostWindow::initialize(const QPointer<UIViewController>& parent)
 {
@@ -63,7 +71,36 @@ void MiniAppHostWindow::initialize(const QPointer<UIViewController>& parent)
     {
         parent->setupController(mController.get());
     }
-    show();
+    if (!mClosing)
+    {
+        show();
+    }
+}
+
+bool MiniAppHostWindow::isRuntimeCurrent() const
+{
+    return !mClosing && mController->isRuntimeCurrent();
+}
+
+void MiniAppHostWindow::closeEvent(QCloseEvent* event)
+{
+    QWidget::closeEvent(event);
+    if (event->isAccepted())
+    {
+        stopRuntime();
+    }
+}
+
+void MiniAppHostWindow::stopRuntime()
+{
+    if (mClosing)
+    {
+        return;
+    }
+    mClosing = true;
+    // Release the Qt wrapper while the native view it references still exists.
+    delete mStack->widget(1);
+    mController->stop();
 }
 
 void MiniAppHostWindow::onRuntimeStarted()

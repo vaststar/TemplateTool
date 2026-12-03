@@ -6,6 +6,7 @@
 #if defined(Q_OS_MACOS) || defined(__APPLE__)
 
 #import <AppKit/AppKit.h>
+#import <CommonCrypto/CommonDigest.h>
 #import <WebKit/WebKit.h>
 
 #include <string>
@@ -41,6 +42,24 @@ std::string stableRuleIdentifier(const std::string& json)
 {
     return "miniapp.netpolicy." +
            ucf::infrastructure::webview::content_policy::ruleListHashHex(json);
+}
+
+NSUUID* persistentDataStoreIdentifier(const std::string& folder)
+{
+    NSString* path = [[NSString stringWithUTF8String:folder.c_str()] stringByStandardizingPath];
+    if (![path isAbsolutePath])
+    {
+        return nil;
+    }
+    NSData* pathData = [path dataUsingEncoding:NSUTF8StringEncoding];
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(pathData.bytes, static_cast<CC_LONG>(pathData.length), digest);
+    uuid_t identifier;
+    std::copy_n(digest, sizeof(identifier), identifier);
+    // Mark the deterministic hash as a custom UUID with the RFC variant.
+    identifier[6] = (identifier[6] & 0x0f) | 0x80;
+    identifier[8] = (identifier[8] & 0x3f) | 0x80;
+    return [[[NSUUID alloc] initWithUUIDBytes:identifier] autorelease];
 }
 
 } // namespace
@@ -376,20 +395,20 @@ WkWebView::WkWebView()
 WkWebView::~WkWebView()
 {
     @autoreleasepool {
-        // Tear down in the correct order: detach delegates and remove the KVO
-        // observer while the helper is still alive, then release the web view,
-        // and only after that release the helper. Releasing the helper first
-        // could leave a dangling observer registered on the web view.
+        // Pending WebKit blocks can retain the helper beyond the view. Invalidate
+        // their backend before stopping any load or releasing either object.
+        m_impl->helper.backend = nullptr;
         if (m_impl->webView)
         {
             m_impl->webView.navigationDelegate = nil;
             m_impl->webView.UIDelegate = nil;
             [m_impl->webView removeObserver:m_impl->helper forKeyPath:@"title"];
+            [m_impl->webView stopLoading];
             [m_impl->webView release];
         }
         if (m_impl->helper)
         {
-            m_impl->helper.backend = nullptr;
+            m_impl->helper.activeTasks = nil;
             [m_impl->helper release];
         }
     }
@@ -411,13 +430,30 @@ bool WkWebView::initialize(const WebViewInitOptions& options)
     }
 
     @autoreleasepool {
+        WKWebViewConfiguration* config = [[[WKWebViewConfiguration alloc] init] autorelease];
+        if (!options.userDataFolder.empty())
+        {
+            if (@available(macOS 14.0, *))
+            {
+                NSUUID* identifier = persistentDataStoreIdentifier(options.userDataFolder);
+                if (!identifier)
+                {
+                    return false;
+                }
+                config.websiteDataStore = [WKWebsiteDataStore dataStoreForIdentifier:identifier];
+            }
+            else
+            {
+                return false;
+            }
+        }
+
         markInitialized();
 
         m_impl->helper = [[WkWebViewHelper alloc] init];
         m_impl->helper.backend = reinterpret_cast<void*>(this);
         m_impl->helper.activeTasks = [NSMutableSet set];
 
-        WKWebViewConfiguration* config = [[[WKWebViewConfiguration alloc] init] autorelease];
         WKUserContentController* ucc = [[[WKUserContentController alloc] init] autorelease];
 
         // Add document-start scripts
@@ -518,6 +554,7 @@ bool WkWebView::initialize(const WebViewInitOptions& options)
             [store lookUpContentRuleListForIdentifier:identifier
                                     completionHandler:^(WKContentRuleList* found, NSError* lookupError) {
                 (void)lookupError;
+                if (!helper.backend) { return; }
                 if (found)
                 {
                     installAndReady(found);
@@ -599,7 +636,12 @@ void WkWebView::evaluateJavaScript(const std::string& js, JavaScriptResultCallba
         }
         // The block copies the std::function by value (block copy invokes the
         // C++ copy constructor), so the callback outlives this scope.
+        WkWebViewHelper* helper = m_impl->helper;
         [m_impl->webView evaluateJavaScript:jsStr completionHandler:^(id result, NSError* error) {
+            if (!helper.backend)
+            {
+                return;
+            }
             if (error)
             {
                 callback(false, "",

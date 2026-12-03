@@ -33,6 +33,8 @@ public:
     MAKE_CONST_MOCK1(getAppPackageDir, std::string(const std::string&), override);
     MAKE_CONST_MOCK1(getAppStorageDir, std::string(const std::string&), override);
     MAKE_CONST_MOCK1(getAppCacheDir, std::string(const std::string&), override);
+    MAKE_CONST_MOCK1(prepareLaunch, std::optional<MiniAppLaunchContext>(const std::string&), override);
+    MAKE_CONST_MOCK1(isRuntimeSessionCurrent, bool(const std::string&), override);
     MAKE_CONST_MOCK1(getAppIconPath, std::string(const std::string&), override);
 
 protected:

@@ -12,10 +12,12 @@ TEST_CASE("MiniAppRuntimeViewModel creator returns its public API",
     REQUIRE(viewModel != nullptr);
     REQUIRE(viewModel->getViewModelName() == "MiniAppRuntimeViewModel");
     REQUIRE_FALSE(viewModel->isReady());
+    REQUIRE_FALSE(viewModel->isRuntimeCurrent());
     REQUIRE(viewModel->nativeHostHandle() == 0);
 
     viewModel->start("missing");
     REQUIRE_FALSE(viewModel->isReady());
+    REQUIRE_FALSE(viewModel->isRuntimeCurrent());
     REQUIRE(viewModel->nativeHostHandle() == 0);
 
     viewModel->stop();

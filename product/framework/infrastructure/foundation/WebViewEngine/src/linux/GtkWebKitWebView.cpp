@@ -46,11 +46,17 @@ void onLoadChanged(WebKitWebView* view, WebKitLoadEvent event, gpointer user_dat
 gboolean onLoadFailed(WebKitWebView* /*view*/, WebKitLoadEvent /*event*/,
                       const gchar* /*failing_uri*/, GError* error, gpointer user_data)
 {
-    auto* self = static_cast<GtkWebKitWebView*>(user_data);
+    const auto owner = *static_cast<std::shared_ptr<detail::CallbackOwner>*>(user_data);
     const int code = error ? static_cast<int>(error->code) : -1;
     const std::string message = (error && error->message) ? std::string(error->message) : std::string();
-    self->emitLoadFailed(code, message);
-    self->emitLoadFinished(false);
+    if (owner->view)
+    {
+        owner->view->emitLoadFailed(code, message);
+    }
+    if (owner->view)
+    {
+        owner->view->emitLoadFinished(false);
+    }
     return FALSE; // let WebKit show its default error page
 }
 
@@ -74,14 +80,15 @@ void onNotifyUri(GObject* object, GParamSpec* /*pspec*/, gpointer user_data)
 // closure so it reports its own channel name.
 struct ChannelClosure
 {
-    GtkWebKitWebView* self;
+    std::shared_ptr<detail::CallbackOwner> owner;
     std::string channel;
 };
 
 void onChannelScriptMessage(WebKitUserContentManager* /*ucm*/, WebKitJavascriptResult* result, gpointer user_data)
 {
     auto* closure = static_cast<ChannelClosure*>(user_data);
-    if (!closure || !closure->self)
+    auto* self = closure->owner->view;
+    if (!self)
     {
         return;
     }
@@ -112,7 +119,7 @@ void onChannelScriptMessage(WebKitUserContentManager* /*ucm*/, WebKitJavascriptR
         }
     }
 
-    closure->self->emitScriptMessage(closure->channel, payload);
+    self->emitScriptMessage(closure->channel, payload);
 }
 
 void destroyChannelClosure(gpointer data, GClosure* /*closure*/)
@@ -174,17 +181,27 @@ void onJavaScriptFinished(GObject* source, GAsyncResult* asyncResult, gpointer u
 GtkWebKitWebView::GtkWebKitWebView()
     : m_impl(std::make_unique<Impl>())
 {
-    m_impl->owner = this;
+    m_impl->callbackOwner->view = this;
 }
 
 GtkWebKitWebView::~GtkWebKitWebView()
 {
+    m_impl->callbackOwner->view = nullptr;
+    if (m_impl->readySourceId)
+    {
+        g_source_remove(m_impl->readySourceId);
+    }
     if (m_impl->webView)
     {
         if (m_impl->sigLoadChanged) { g_signal_handler_disconnect(m_impl->webView, m_impl->sigLoadChanged); }
         if (m_impl->sigLoadFailed)  { g_signal_handler_disconnect(m_impl->webView, m_impl->sigLoadFailed); }
         if (m_impl->sigNotifyTitle) { g_signal_handler_disconnect(m_impl->webView, m_impl->sigNotifyTitle); }
         if (m_impl->sigNotifyUri)   { g_signal_handler_disconnect(m_impl->webView, m_impl->sigNotifyUri); }
+    }
+    if (m_impl->filterCancellation)
+    {
+        g_cancellable_cancel(m_impl->filterCancellation);
+        g_clear_object(&m_impl->filterCancellation);
     }
 
     // Destroying the top-level window destroys the child WebKitWebView it holds.
@@ -210,8 +227,6 @@ GtkWebKitWebView::~GtkWebKitWebView()
         g_object_unref(m_impl->context);
         m_impl->context = nullptr;
     }
-    // Note: m_impl->dataManager is owned by the web context; it is released when
-    // the context is unref'd above, so it must not be unref'd separately here.
 }
 
 bool GtkWebKitWebView::initialize(const WebViewInitOptions& options)
@@ -244,11 +259,16 @@ bool GtkWebKitWebView::initialize(const WebViewInitOptions& options)
     {
         std::string baseCache = options.userDataFolder + "/cache";
         std::string baseData = options.userDataFolder + "/data";
-        m_impl->dataManager = webkit_website_data_manager_new(
+        auto* dataManager = webkit_website_data_manager_new(
             "base-cache-directory", baseCache.c_str(),
             "base-data-directory", baseData.c_str(),
             nullptr);
-        m_impl->context = webkit_web_context_new_with_website_data_manager(m_impl->dataManager);
+        m_impl->context = webkit_web_context_new_with_website_data_manager(dataManager);
+        const std::string cookieFile = options.userDataFolder + "/cookies.sqlite";
+        webkit_cookie_manager_set_persistent_storage(
+            webkit_website_data_manager_get_cookie_manager(dataManager), cookieFile.c_str(),
+            WEBKIT_COOKIE_PERSISTENT_STORAGE_SQLITE);
+        g_object_unref(dataManager);
     }
     else
     {
@@ -258,8 +278,10 @@ bool GtkWebKitWebView::initialize(const WebViewInitOptions& options)
     // --- Custom scheme handlers (must be registered on the context) ---------
     for (const std::string& scheme : m_impl->customSchemes)
     {
+        auto* owner = new std::shared_ptr<detail::CallbackOwner>(m_impl->callbackOwner);
         webkit_web_context_register_uri_scheme(
-            m_impl->context, scheme.c_str(), detail::onUriSchemeRequest, this, nullptr);
+            m_impl->context, scheme.c_str(), detail::onUriSchemeRequest, owner,
+            [](gpointer data) { delete static_cast<std::shared_ptr<detail::CallbackOwner>*>(data); });
     }
 
     // --- User content manager: document-start scripts + message channels ----
@@ -287,7 +309,7 @@ bool GtkWebKitWebView::initialize(const WebViewInitOptions& options)
             m_impl->contentManager, channel.c_str());
 
         std::string detailed = std::string("script-message-received::") + channel;
-        auto* closure = new ChannelClosure{ this, channel };
+        auto* closure = new ChannelClosure{ m_impl->callbackOwner, channel };
         g_signal_connect_data(m_impl->contentManager, detailed.c_str(),
                               G_CALLBACK(onChannelScriptMessage), closure,
                               destroyChannelClosure, static_cast<GConnectFlags>(0));
@@ -319,7 +341,7 @@ bool GtkWebKitWebView::initialize(const WebViewInitOptions& options)
     m_impl->sigLoadChanged = g_signal_connect(m_impl->webView, "load-changed",
                                               G_CALLBACK(onLoadChanged), this);
     m_impl->sigLoadFailed = g_signal_connect(m_impl->webView, "load-failed",
-                                             G_CALLBACK(onLoadFailed), this);
+                                             G_CALLBACK(onLoadFailed), &m_impl->callbackOwner);
     m_impl->sigNotifyTitle = g_signal_connect(m_impl->webView, "notify::title",
                                               G_CALLBACK(onNotifyTitle), this);
     m_impl->sigNotifyUri = g_signal_connect(m_impl->webView, "notify::uri",
@@ -347,16 +369,18 @@ bool GtkWebKitWebView::initialize(const WebViewInitOptions& options)
     // and installs the content filter asynchronously and flips ready afterwards
     // (fail-closed). Otherwise we become ready immediately.
     const bool deferredReady = options.networkPolicy.has_value()
-        && detail::applyNetworkPolicy(this, m_impl.get(), *options.networkPolicy, options.userDataFolder);
+        && detail::applyNetworkPolicy(m_impl.get(), *options.networkPolicy, options.userDataFolder);
 
     if (!deferredReady)
     {
         setReady(true);
         // Deliver readiness on the next main-loop turn so late-registered
         // callbacks still receive it (matches the async backends).
-        g_idle_add_full(G_PRIORITY_DEFAULT_IDLE,
+        m_impl->readySourceId = g_idle_add_full(G_PRIORITY_DEFAULT_IDLE,
             [](gpointer data) -> gboolean {
-                static_cast<GtkWebKitWebView*>(data)->emitWebViewReady();
+                auto* self = static_cast<GtkWebKitWebView*>(data);
+                self->m_impl->readySourceId = 0;
+                self->emitWebViewReady();
                 return G_SOURCE_REMOVE;
             },
             this, nullptr);

@@ -15,15 +15,19 @@ set(MODULE_SOURCE_PRIVATE
     src/FeatureSettingsService.cpp
     src/FeatureSettingsManager.h
     src/FeatureSettingsManager.cpp
+    src/FeatureSettingsModel.h
+    src/FeatureSettingsModel.cpp
+    src/FeatureSettingsDBAccess.h
+    src/FeatureSettingsDBAccess.cpp
 )
 set(MODULE_DEPENDENCIES_PUBLIC
     FeatureSettingsServiceApi
 )
 set(MODULE_DEPENDENCIES_PRIVATE
+    AccountServiceApi
     DataWarehouseServiceApi
     CoreFrameworkApi
     DataWarehouseSchema
-    ClientInfoServiceApi
     LoggerUtils
 )
 set(MODULE_BUILD_INTERFACE_DIR ${MODULE_HEADER_BASE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/src)

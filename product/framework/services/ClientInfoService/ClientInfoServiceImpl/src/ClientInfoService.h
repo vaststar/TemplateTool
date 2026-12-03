@@ -10,7 +10,6 @@
 #include <ucf/CoreFramework/CoreFrameworkCallbackDefault.h>
 #include <ucf/services/ClientInfoService/IClientInfoService.h>
 #include <ucf/services/ClientInfoService/ClientInfoServiceImplExport.h>
-#include <ucf/services/DataWarehouseService/IDataWarehouseServiceCallback.h>
 
 #include "ClientInfoNotificationSink.h"
 
@@ -18,7 +17,6 @@ namespace ucf::service{
 class CLIENT_INFO_SERVICE_IMPL_API ClientInfoService final: public virtual IClientInfoService,
                                public virtual ucf::utilities::NotificationHelper<IClientInfoServiceCallback>,
                                public ucf::framework::CoreFrameworkCallbackDefault,
-                               public ucf::service::IDataWarehouseServiceCallback,
                                public IClientInfoNotificationSink,
                                public std::enable_shared_from_this<ClientInfoService>
 {
@@ -39,9 +37,6 @@ public:
     virtual void onServiceInitialized() override;
     virtual void onCoreFrameworkExit() override;
 
-    //IDataWarehouseServiceCallback
-    virtual void OnDatabaseInitialized(const std::string& dbId) override;
-
     //IClientInfoService
     virtual model::Version getApplicationVersion() const override;
 
@@ -55,8 +50,6 @@ public:
     virtual model::ThemeType getCurrentThemeType() const override;
     virtual std::vector<model::ThemeType> getSupportedThemeTypes() const override;
 
-    virtual model::SqliteDBConfig getSharedDBConfig() const override;
-
     virtual std::string getAppDataStoragePath() const override;
     virtual std::string getAppLogStoragePath() const override;
     virtual std::string getAppCrashStoragePath() const override;
@@ -64,15 +57,10 @@ public:
     virtual std::string getAppCacheStoragePath() const override;
     virtual std::string getAppTempStoragePath() const override;
 
-    virtual std::string getMiniAppPackageStoragePath() const override;
-    virtual std::string getMiniAppDataStoragePath() const override;
-    virtual std::string getMiniAppCacheStoragePath() const override;
-
     virtual std::string getExecutablePath() const override;
     virtual std::string getInstallDirectory() const override;
 
-    virtual void initializeAppClient() override;
-    bool initializeSharedDatabase() override;
+    bool initializeAppClient() override;
     virtual bool isClientInfoReady() const override;
 
     // IClientInfoNotificationSink — translate model events to outward callbacks.

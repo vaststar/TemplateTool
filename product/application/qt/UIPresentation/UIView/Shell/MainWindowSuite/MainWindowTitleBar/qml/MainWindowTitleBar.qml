@@ -14,6 +14,9 @@ Rectangle
     property MainWindowTitleBarController controller: MainWindowTitleBarController {}
 
     signal avatarClicked()
+    signal signOutRequested()
+
+    onAvatarClicked: accountMenu.popup(0, avatarButton.height)
 
     readonly property bool fullScreen: appWindow.visibility === Window.FullScreen
     readonly property bool expandedClientArea:
@@ -89,6 +92,8 @@ Rectangle
 
         UTImageButton
         {
+            id: avatarButton
+            objectName: "accountAvatarButton"
             Layout.preferredWidth: root.avatarSize
             Layout.preferredHeight: root.avatarSize
             Layout.alignment: Qt.AlignVCenter
@@ -136,6 +141,17 @@ Rectangle
                     }
                 }
             }
+        }
+    }
+
+    UTMenu {
+        id: accountMenu
+        parent: avatarButton
+
+        UTMenuItem {
+            objectName: "signOutAction"
+            text: qsTr("Sign out")
+            onTriggered: root.signOutRequested()
         }
     }
 }

@@ -11,6 +11,7 @@ public:
 
     virtual void onUserSessionReady(const UserSession& session) = 0;
     virtual void onUserSessionEnded(const UserSession&) {}
+    virtual void onAutoLoginEvent(AutoLoginEvent) {}
 };
 
 } // namespace ucf::service

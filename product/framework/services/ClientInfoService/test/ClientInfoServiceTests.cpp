@@ -1,12 +1,14 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <filesystem>
-#include <random>
+#include <memory>
 #include <string>
-#include <typeindex>
+#include <vector>
 
 #include <fakes/ucf/CoreFramework/FakeCoreFramework.h>
-#include <fakes/ucf/services/FakeClientInfoService.h>
+#include <ucf/CoreFramework/CoreFrameworkCreator.h>
+#include <ucf/CoreFramework/ICoreFramework.h>
 #include <ucf/services/ClientInfoService/ClientInfoServiceCreator.h>
 #include <ucf/services/ClientInfoService/IClientInfoService.h>
 #include <ucf/services/DataWarehouseSchema/DataWarehouseSchemas.h>
@@ -17,10 +19,9 @@
 #include <ucf/utilities/FilePathUtils/FilePathUtils.h>
 
 #include "AccountDBAccess.h"
-#include "ClientInfoManager.h"
+#include "AccountTestStorage.h"
 
 #if defined(_WIN32)
-#include <catch2/generators/catch_generators.hpp>
 #include <windows.h>
 #endif
 
@@ -79,12 +80,9 @@ TEST_CASE("ClientInfoService returns UTF-8 cache paths for a Chinese Windows use
     const ScopedEnvironmentVariable local(L"LOCALAPPDATA", useLocalAppData ? localAppData.c_str() : L"");
 
     const auto cacheUtf8 = clientInfoService->getAppCacheStoragePath();
-    const auto miniAppCacheUtf8 = clientInfoService->getMiniAppCacheStoragePath();
     const std::filesystem::path cache(std::u8string(cacheUtf8.begin(), cacheUtf8.end()));
-    const std::filesystem::path miniAppCache(std::u8string(miniAppCacheUtf8.begin(), miniAppCacheUtf8.end()));
     CHECK(cache.parent_path().parent_path() == (useLocalAppData ? localAppData : userProfile));
     CHECK(cache.filename() == L"app_cache");
-    CHECK(miniAppCache == cache / L"mini_app");
 }
 
 #endif
@@ -92,25 +90,136 @@ TEST_CASE("ClientInfoService returns UTF-8 cache paths for a Chinese Windows use
 
 namespace {
 
-struct TemporaryDataDirectory
+using namespace ucf::service;
+using test::ScopedStorageRoot;
+using test::TemporaryDirectory;
+
+constexpr auto kStoredLanguage = model::LanguageType::FRENCH;
+constexpr auto kStoredTheme = model::ThemeType::Dark;
+
+struct ClientRuntime
 {
-    TemporaryDataDirectory()
-        : path(std::filesystem::temp_directory_path() /
-               ("templatetool-db-layout-" + std::to_string(std::random_device{}())))
+    const std::shared_ptr<ucf::framework::ICoreFramework> core = ucf::framework::createCoreFramework();
+    const std::shared_ptr<IDataWarehouseService> warehouse = impl::createDataWarehouseService(core);
+    const std::shared_ptr<IClientInfoService> client = impl::createClientInfoService(core);
+
+    ClientRuntime()
     {
-        REQUIRE(std::filesystem::create_directory(path));
+        core->initCoreFramework();
+        core->registerService<IDataWarehouseService>(warehouse);
+        core->registerService<IClientInfoService>(client);
     }
 
-    ~TemporaryDataDirectory()
+    ~ClientRuntime() { core->exitCoreFramework(); }
+
+    std::filesystem::path dataRoot() const
     {
-        std::error_code error;
-        std::filesystem::remove_all(path, error);
+        return ucf::utilities::FilePathUtils::pathFromUtf8(client->getAppDataStoragePath());
+    }
+};
+
+class ClientInfoObserver final : public IClientInfoServiceCallback
+{
+public:
+    enum class Event { SharedDatabaseReady, ClientInfoReady };
+
+    explicit ClientInfoObserver(const ClientRuntime& runtime) : mRuntime(runtime) {}
+
+    void onSharedDatabaseReady(const std::string& dbId) override
+    {
+        events.push_back(Event::SharedDatabaseReady);
+        CHECK(dbId == "shared");
+        CHECK(mRuntime.warehouse->isDatabaseReady(dbId));
+        CHECK_FALSE(mRuntime.client->isClientInfoReady());
     }
 
-    const std::filesystem::path path;
+    void onClientInfoReady() override
+    {
+        events.push_back(Event::ClientInfoReady);
+        CHECK(mRuntime.client->isClientInfoReady());
+        language = mRuntime.client->getApplicationLanguage();
+        theme = mRuntime.client->getCurrentThemeType();
+    }
+
+    void onClientInfoLoadFailed(ClientInfoLoadError error) override { failures.push_back(error); }
+    void onClientThemeChanged(model::ThemeType) override {}
+
+    std::vector<Event> events;
+    std::vector<ClientInfoLoadError> failures;
+    model::LanguageType language = model::LanguageType::CHINESE_SIMPLIFIED;
+    model::ThemeType theme = model::ThemeType::SystemDefault;
+
+private:
+    const ClientRuntime& mRuntime;
 };
 
 } // namespace
+
+TEST_CASE("ClientInfoService loads the shared SQLite database once", "[ClientInfoService][Startup]")
+{
+    using Event = ClientInfoObserver::Event;
+    using db::schema::SettingsTable;
+
+    const bool alreadyOpen = GENERATE(false, true);
+    CAPTURE(alreadyOpen);
+    const TemporaryDirectory temp;
+    const ScopedStorageRoot storage(temp.path);
+    const ClientRuntime runtime;
+    const auto path = runtime.dataRoot() / "shared" / "shared_database.db";
+    const std::string seedId = alreadyOpen ? "shared" : "seed";
+    const model::SqliteDBConfig seed(seedId, ucf::utilities::FilePathUtils::utf8FromPath(path));
+    REQUIRE(runtime.warehouse->initializeDB(seed, {SettingsTable{}}) == InitializeDBResult::Created);
+    REQUIRE(runtime.warehouse->insertIntoDatabase(seedId, SettingsTable::TableName,
+        {SettingsTable::KeyField, SettingsTable::ValField},
+        {{"Language", static_cast<int>(kStoredLanguage)}, {"Theme", static_cast<int>(kStoredTheme)}}));
+    if (!alreadyOpen)
+    {
+        REQUIRE(runtime.warehouse->closeDB(seedId) == DbCloseResult::Closed);
+    }
+
+    runtime.core->initServices();
+    const auto observer = std::make_shared<ClientInfoObserver>(runtime);
+    runtime.client->registerCallback(observer);
+    CHECK_FALSE(runtime.client->isClientInfoReady());
+
+    REQUIRE(runtime.client->initializeAppClient());
+    REQUIRE(runtime.client->initializeAppClient());
+
+    const std::vector expected{Event::SharedDatabaseReady, Event::ClientInfoReady};
+    CHECK(observer->events == expected);
+    CHECK(observer->failures.empty());
+    CHECK(observer->language == kStoredLanguage);
+    CHECK(observer->theme == kStoredTheme);
+    CHECK(runtime.warehouse->isDatabaseReady("shared"));
+    CHECK_FALSE(runtime.warehouse->isDatabaseReady("test"));
+    CHECK_FALSE(std::filesystem::exists(runtime.dataRoot() / "shared_database.db"));
+}
+
+TEST_CASE("ClientInfoService can retry opening the shared database after a failure", "[ClientInfoService][Startup]")
+{
+    using Event = ClientInfoObserver::Event;
+
+    const TemporaryDirectory temp;
+    const ScopedStorageRoot storage(temp.path);
+    const ClientRuntime runtime;
+    runtime.core->initServices();
+    const auto observer = std::make_shared<ClientInfoObserver>(runtime);
+    runtime.client->registerCallback(observer);
+
+    const auto path = runtime.dataRoot() / "shared" / "shared_database.db";
+    REQUIRE(std::filesystem::create_directories(path));
+    CHECK_FALSE(runtime.client->initializeAppClient());
+    CHECK_FALSE(runtime.client->isClientInfoReady());
+    CHECK_FALSE(runtime.warehouse->isDatabaseReady("shared"));
+    CHECK(observer->events.empty());
+    CHECK(observer->failures.empty());
+
+    REQUIRE(std::filesystem::remove(path));
+    REQUIRE(runtime.client->initializeAppClient());
+    const std::vector expected{Event::SharedDatabaseReady, Event::ClientInfoReady};
+    CHECK(observer->events == expected);
+    CHECK(observer->failures.empty());
+}
 
 TEST_CASE("Client and account storage prepare separate databases", "[ClientInfoService][Storage]")
 {
@@ -118,27 +227,25 @@ TEST_CASE("Client and account storage prepare separate databases", "[ClientInfoS
     using db::schema::SettingsTable;
     using db::schema::UserContactTable;
 
-    const TemporaryDataDirectory temp;
-    const auto dataRoot = temp.path / std::filesystem::path(u8"工作区");
-    const auto warehouse = impl::createDataWarehouseService({});
+    const TemporaryDirectory temp;
+#if defined(_WIN32)
+    const ScopedStorageRoot storage(temp.path);
+#else
+    const ScopedStorageRoot storage(temp.path / std::filesystem::path(u8"工作区"));
+#endif
+    const ClientRuntime runtime;
+    runtime.core->initServices();
+    const auto dataRoot = runtime.dataRoot();
+    const auto& warehouse = runtime.warehouse;
     const auto oldPath = dataRoot / "shared_database.db";
     const model::SqliteDBConfig oldConfig("legacy", ucf::utilities::FilePathUtils::utf8FromPath(oldPath));
     REQUIRE(warehouse->initializeDB(oldConfig, {SettingsTable{}}) == InitializeDBResult::Created);
     REQUIRE(warehouse->insertIntoDatabase("legacy", SettingsTable::TableName,
         {SettingsTable::KeyField, SettingsTable::ValField}, {{"Language", 2}}));
 
-    REQUIRE(ClientInfoManager::initializeSharedDatabase(*warehouse, dataRoot) == InitializeDBResult::Created);
-    const auto fakeCoreFramework = std::make_shared<ucf::framework::fakes::FakeCoreFramework>();
-    const auto clientInfo = std::make_shared<fakes::FakeClientInfoService>();
-    ALLOW_CALL(*clientInfo, getAppDataStoragePath())
-        .RETURN(ucf::utilities::FilePathUtils::utf8FromPath(dataRoot));
-    ALLOW_CALL(*fakeCoreFramework, getServiceInternal(ANY(std::type_index)))
-        .WITH(_1 == std::type_index(typeid(IDataWarehouseService)))
-        .RETURN(std::static_pointer_cast<IService>(warehouse));
-    ALLOW_CALL(*fakeCoreFramework, getServiceInternal(ANY(std::type_index)))
-        .WITH(_1 == std::type_index(typeid(IClientInfoService)))
-        .RETURN(std::static_pointer_cast<IService>(clientInfo));
-    const AccountDBAccess accounts(fakeCoreFramework);
+    REQUIRE(runtime.client->initializeAppClient());
+    CHECK_FALSE(warehouse->isDatabaseReady("test"));
+    const AccountDBAccess accounts(runtime.core);
     const std::string userA = "00000000-0000-4000-8000-00000000000a";
     const std::string userB = "00000000-0000-4000-8000-00000000000b";
     const auto dbA = accounts.openUserDatabase(userA);

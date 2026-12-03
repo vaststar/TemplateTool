@@ -35,12 +35,14 @@ public:
 protected:
     void init() override;
     void onThemeChanged() override;
+    bool event(QEvent* event) override;
 
 private slots:
     void onAppConfigInitialized();
     void onAppConfigInitializationFailed(const QString& reason);
 
 private:
+    void showOnboardingView();
     void applyConfiguredLanguage();
     void initializeTheme();
     void syncQtColorScheme();

@@ -5,6 +5,7 @@
 #include <commonhead/viewmodels/ViewModelCore/IViewModel.h>
 
 namespace commonHead::viewModels{
+
 class IAppUIViewModelCallback
 {
 public:

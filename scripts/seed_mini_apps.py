@@ -7,7 +7,7 @@ Requires Python 3.9+ and its standard library only.
 Usage:
   python scripts/seed_mini_apps.py
   python scripts/seed_mini_apps.py --release
-  python scripts/seed_mini_apps.py --packages-dir /path/to/mini_app/packages
+  python scripts/seed_mini_apps.py --packages-dir /path/to/app_data/shared/mini_app/packages
   python scripts/seed_mini_apps.py --dry-run
 
 Samples:
@@ -291,7 +291,7 @@ def default_packages_dir(release: bool) -> Path:
         data_home = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
     else:
         raise RuntimeError(f"Unsupported platform: {system}; use --packages-dir")
-    return data_home / folder / "app_data" / "mini_app" / "packages"
+    return data_home / folder / "app_data" / "shared" / "mini_app" / "packages"
 
 
 def seed_app(packages_dir: Path, app: tuple, dry_run: bool) -> bool:

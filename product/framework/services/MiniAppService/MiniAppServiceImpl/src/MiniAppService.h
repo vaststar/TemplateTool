@@ -8,6 +8,7 @@
 
 #include <ucf/utilities/NotificationHelper/NotificationHelper.h>
 #include <ucf/CoreFramework/CoreFrameworkCallbackDefault.h>
+#include <ucf/services/AccountService/IAccountServiceCallback.h>
 #include <ucf/services/MiniAppService/IMiniAppService.h>
 #include <ucf/services/MiniAppService/MiniAppServiceImplExport.h>
 
@@ -19,6 +20,7 @@ class MINI_APP_SERVICE_IMPL_API MiniAppService final
     : public virtual IMiniAppService
     , public virtual ucf::utilities::NotificationHelper<IMiniAppServiceCallback>
     , public ucf::framework::CoreFrameworkCallbackDefault
+    , public IAccountServiceCallback
     , public IMiniAppNotificationSink
     , public std::enable_shared_from_this<MiniAppService>
 {
@@ -48,6 +50,8 @@ public:
     virtual std::string getAppPackageDir(const std::string& id) const override;
     virtual std::string getAppStorageDir(const std::string& id) const override;
     virtual std::string getAppCacheDir(const std::string& id) const override;
+    std::optional<MiniAppLaunchContext> prepareLaunch(const std::string& appId) const override;
+    bool isRuntimeSessionCurrent(const std::string& sessionId) const override;
     virtual std::string getAppIconPath(const std::string& id) const override;
 
 protected:
@@ -56,6 +60,9 @@ protected:
     virtual void deinitService() override;
 
 private:
+    void onUserSessionReady(const UserSession& session) override;
+    void onUserSessionEnded(const UserSession& session) override;
+
     // IMiniAppNotificationSink — translation layer from internal Manager events
     // to outward IMiniAppServiceCallback notifications.
     virtual void onMiniAppServiceReady() override;

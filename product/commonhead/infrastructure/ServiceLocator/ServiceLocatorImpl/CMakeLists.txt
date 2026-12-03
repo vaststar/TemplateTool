@@ -21,6 +21,7 @@ set(MODULE_DEPENDENCIES_PRIVATE
     DataWarehouseServiceApi
     NetworkServiceApi
     ClientInfoServiceApi
+    AccountServiceApi
     ContactServiceApi
     CameraDirectoryServiceApi
     MediaServiceApi

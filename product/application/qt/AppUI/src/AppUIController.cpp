@@ -6,6 +6,7 @@
 
 #include <TranslatorManager/UILanguage.h>
 #include <commonhead/viewmodels/ViewModelFactory/IViewModelFactory.h>
+#include <UIEvents/UIAccountSessionEvents.h>
 #include <UIFabrication/IUIViewFactory.h>
 #include <UIManager/IUIManagerProvider.h>
 #include <UIQmlUtilities/QmlWindowPropertyResolver.h>
@@ -16,6 +17,7 @@
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QMetaEnum>
+#include <QQuickWindow>
 #include <QScopedValueRollback>
 #include <QStyleHints>
 #include <QTimer>
@@ -32,6 +34,7 @@
 
 namespace {
 // QML resource paths used by this controller.
+const QString kOnboardingViewQml = QStringLiteral("UIView/Onboarding/qml/OnboardingView.qml");
 const QString kMainWindowQml = QStringLiteral("UIView/MainWindowSuite/MainWindow/qml/MainWindow.qml");
 }
 
@@ -60,6 +63,7 @@ void AppUIController::start(QPointer<AppContext> appContext)
 void AppUIController::init()
 {
     auto appContext = getAppContext();
+    listenUIEvents<UIAccountSignedInEvent>();
 
     // Create ViewModel and connect signals
     mAppUIViewModel = getViewModelFactory()->createAppUIViewModelInstance();
@@ -101,17 +105,47 @@ void AppUIController::onAppConfigInitialized()
     applyConfiguredLanguage();
     initializeTheme();
 
-    QTimer::singleShot(0, this, &AppUIController::showMainWindow);
-
     APPUI_LOG_DEBUG(
         "AppUIController application configuration processing finished, address: "
         << this);
+
+    showOnboardingView();
 }
 
 void AppUIController::onAppConfigInitializationFailed(const QString& reason)
 {
     APPUI_LOG_ERROR("Application configuration initialization failed: " << reason.toStdString());
     QCoreApplication::exit(EXIT_FAILURE);
+}
+
+bool AppUIController::event(QEvent* event)
+{
+    if (event->type() == UIAccountSignedInEvent::eventType())
+    {
+        showMainWindow();
+        return true;
+    }
+    return UIViewController::event(event);
+}
+
+void AppUIController::showOnboardingView()
+{
+    auto window = getViewFactory()->createQmlWindow(kOnboardingViewQml);
+    auto* controller = UIUtilities::QmlWindowPropertyResolver::resolveObjectAs<UIViewController>(
+        window, "controller");
+    if (!controller)
+    {
+        APPUI_LOG_ERROR("Unable to initialize the onboarding view");
+        delete window.data();
+        QCoreApplication::exit(EXIT_FAILURE);
+        return;
+    }
+
+    window->QObject::setParent(this);
+    setupController(controller);
+    UIUtilities::WindowGeometry::clampIntoScreen(window.data());
+    UIUtilities::WindowGeometry::centerOnScreen(window.data());
+    window->show();
 }
 
 void AppUIController::applyConfiguredLanguage()

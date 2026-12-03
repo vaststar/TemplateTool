@@ -83,7 +83,13 @@ public:
     }
 
     std::string getServiceName() const override { return "TestAccountSessions"; }
+    std::vector<std::string> listLocalProfiles() const override { return {}; }
     std::optional<std::string> createLocalProfile() override { return std::nullopt; }
+    void tryAutoLogin() override
+    {
+        fireNotification(&IAccountServiceCallback::onAutoLoginEvent,
+            mSession ? AutoLoginEvent::AlreadySignedIn : AutoLoginEvent::NoRememberedAccount);
+    }
     LocalLoginResult loginLocalProfile(const std::string&, bool) override { return LocalLoginResult::Failed; }
     std::optional<UserSession> currentSession() const override { return mSession; }
 
@@ -114,16 +120,13 @@ struct CameraRuntime
     const std::shared_ptr<fakes::FakeMediaService> media = std::make_shared<fakes::FakeMediaService>();
     std::unique_ptr<trompeloeil::expectation> mediaName;
 
-    explicit CameraRuntime(bool registerAccount = true)
+    CameraRuntime()
     {
         mediaName = NAMED_ALLOW_CALL(*media, getServiceName()).RETURN("FakeMediaService");
         core->initCoreFramework();
         core->registerService<IDataWarehouseService>(warehouse);
         core->registerService<IClientInfoService>(clientInfo);
-        if (registerAccount)
-        {
-            core->registerService<IAccountService>(account);
-        }
+        core->registerService<IAccountService>(account);
         core->registerService<IMediaService>(media);
         core->registerService<ICameraDirectoryService>(directory);
         core->initServices();
@@ -144,32 +147,6 @@ TEST_CASE("CameraDirectoryService can be created through its public creator", "[
     REQUIRE(service->getServiceName() == "CameraDirectoryService");
 }
 
-TEST_CASE("CameraDirectoryService still loads the legacy directory after the shared database opens",
-          "[CameraDirectoryService][Legacy]")
-{
-    const test::TemporaryDirectory storage;
-    const test::ScopedStorageRoot storageRoot{storage.path};
-    const CameraRuntime runtime(false);
-    const auto observer = std::make_shared<DirectoryObserver>();
-    runtime.directory->registerCallback(observer);
-
-    runtime.directory->loadCameraDirectory();
-    CHECK_FALSE(runtime.directory->isCameraDirectoryReady());
-    CHECK(observer->events.empty());
-    const std::string prebindId = "prebind-camera";
-    runtime.directory->addCameras({std::make_shared<TestCamera>(prebindId, "Before bind", media::LocalCameraSource{1})});
-    REQUIRE(runtime.directory->getCamera(prebindId));
-
-    const model::SqliteDBConfig unrelated{"unrelated", (storage.path / "unrelated.db").string(), ""};
-    REQUIRE(runtime.warehouse->initializeDB(unrelated, db::schema::userDatabaseTables()) == InitializeDBResult::Created);
-    CHECK_FALSE(runtime.directory->isCameraDirectoryReady());
-
-    runtime.clientInfo->initializeAppClient();
-    CHECK(runtime.directory->isCameraDirectoryReady());
-    CHECK(runtime.directory->getCamera(prebindId));
-    CHECK(observer->events == std::vector{DirectoryObserver::Event::Ready});
-}
-
 TEST_CASE("CameraDirectoryService reloads isolated SQLite directories on login", "[CameraDirectoryService][Integration]")
 {
     using db::schema::CameraTable;
@@ -180,7 +157,10 @@ TEST_CASE("CameraDirectoryService reloads isolated SQLite directories on login",
     const CameraRuntime runtime;
     const auto observer = std::make_shared<DirectoryObserver>();
     runtime.directory->registerCallback(observer);
-    REQUIRE(runtime.clientInfo->initializeSharedDatabase());
+    REQUIRE(runtime.clientInfo->initializeAppClient());
+    runtime.directory->loadCameraDirectory();
+    CHECK_FALSE(runtime.directory->isCameraDirectoryReady());
+    CHECK(observer->events.empty());
 
     const auto userA = runtime.account->createLocalProfile();
     const auto userB = runtime.account->createLocalProfile();

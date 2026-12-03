@@ -16,9 +16,6 @@ namespace ucf::framework{
 
 namespace ucf::service{
 
-namespace model{
-    class SqliteDBConfig;
-}
 class IClientInfoService: public IService, public virtual ucf::utilities::INotificationHelper<IClientInfoServiceCallback>
 {
 public:
@@ -41,8 +38,6 @@ public:
     [[nodiscard]] virtual model::ThemeType getCurrentThemeType() const = 0;
     [[nodiscard]] virtual std::vector<model::ThemeType> getSupportedThemeTypes() const = 0;
 
-    [[nodiscard]] virtual model::SqliteDBConfig getSharedDBConfig() const = 0;
-
     // Returns the application data directory encoded as UTF-8.
     [[nodiscard]] virtual std::string getAppDataStoragePath() const = 0;
     [[nodiscard]] virtual std::string getAppLogStoragePath() const = 0;
@@ -51,20 +46,13 @@ public:
     [[nodiscard]] virtual std::string getAppCacheStoragePath() const = 0;
     [[nodiscard]] virtual std::string getAppTempStoragePath() const = 0;
 
-    // Mini app storage roots. Per-app directories are namespaced by appId under
-    // each root. Packages and runtime data are persistent (data dir); cache is
-    // purgeable (cache dir).
-    [[nodiscard]] virtual std::string getMiniAppPackageStoragePath() const = 0;
-    [[nodiscard]] virtual std::string getMiniAppDataStoragePath() const = 0;
-    [[nodiscard]] virtual std::string getMiniAppCacheStoragePath() const = 0;
-
     [[nodiscard]] virtual std::string getExecutablePath() const = 0;
     [[nodiscard]] virtual std::string getInstallDirectory() const = 0;
 
-    virtual void initializeAppClient() = 0;
-
-    // Call after registering shared database callbacks. Returns whether the DB is ready.
-    [[nodiscard]] virtual bool initializeSharedDatabase() = 0;
+    // Call after registering shared database callbacks. The first successful call
+    // publishes onSharedDatabaseReady and starts loading the language and theme.
+    // The return value reports whether the database is ready.
+    [[nodiscard]] virtual bool initializeAppClient() = 0;
 
     // True once language/theme have been populated from the DB. Late subscribers
     // should check this on registration; if true, read settings directly because

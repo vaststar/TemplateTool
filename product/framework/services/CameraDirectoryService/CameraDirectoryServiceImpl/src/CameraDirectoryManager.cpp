@@ -5,8 +5,6 @@
 
 #include <ucf/CoreFramework/ICoreFramework.h>
 #include <ucf/services/AccountService/IAccountService.h>
-#include <ucf/services/ClientInfoService/IClientInfoService.h>
-#include <ucf/services/DataWarehouseService/DatabaseConfig.h>
 
 #include "CameraDirectoryModel.h"
 #include "CameraDirectoryServiceLogger.h"
@@ -60,9 +58,7 @@ auto CameraDirectoryManager::writeDirectory(Method method, Notification notifica
             return accepted;
         }
         session = *directory;
-        const auto dbId = mSubscription == Subscription::Legacy && session.dbId.empty()
-            ? legacyDatabaseId() : session.dbId;
-        accepted = ((*mCameraDirectoryModel).*method)(session.userId, dbId, arg);
+        accepted = ((*mCameraDirectoryModel).*method)(session.userId, session.dbId, arg);
     }
     if (!accepted.empty() && isSelected(session))
     {
@@ -151,37 +147,27 @@ std::vector<std::string> CameraDirectoryManager::removeCameraRelations(const std
 
 // ===== Lifecycle =====
 
-void CameraDirectoryManager::setSubscription(Subscription subscription)
+void CameraDirectoryManager::activate()
 {
     std::scoped_lock lock(mMutex);
-    if (mSubscription != subscription)
-    {
-        clearDirectoryLocked();
-        mSubscription = subscription;
-    }
+    mAccountCallbacksEnabled = true;
 }
 
-CameraDirectoryManager::Subscription CameraDirectoryManager::deactivate()
+bool CameraDirectoryManager::deactivate()
 {
     std::scoped_lock lock(mMutex);
     clearDirectoryLocked();
-    return std::exchange(mSubscription, Subscription::Inactive);
+    return std::exchange(mAccountCallbacksEnabled, false);
 }
 
 void CameraDirectoryManager::clearDirectoryLocked()
 {
-    mCameraDirectoryModel->eraseDirectory(mSession ? mSession->userId : std::string{});
-    mSession.reset();
-    mLegacyDbId.clear();
-    mLegacyLoadPending = false;
+    if (mSession)
+    {
+        mCameraDirectoryModel->eraseDirectory(mSession->userId);
+        mSession.reset();
+    }
     mLoadStage = LoadStage::Uninit;
-}
-
-std::string CameraDirectoryManager::legacyDatabaseId() const
-{
-    const auto core = mCoreFrameworkWPtr.lock();
-    const auto clientInfo = core ? core->getService<IClientInfoService>().lock() : nullptr;
-    return clientInfo ? clientInfo->getSharedDBConfig().getDBId() : std::string{};
 }
 
 std::optional<UserSession> CameraDirectoryManager::accountSession() const
@@ -193,11 +179,7 @@ std::optional<UserSession> CameraDirectoryManager::accountSession() const
 
 std::optional<UserSession> CameraDirectoryManager::selectedDirectoryLocked() const
 {
-    if (mSubscription == Subscription::Legacy)
-    {
-        return UserSession{{}, {}, mLegacyDbId};
-    }
-    if (mSubscription == Subscription::Account && mSession)
+    if (mSession)
     {
         const auto current = accountSession();
         if (current && sameSession(*current, *mSession))
@@ -215,31 +197,11 @@ bool CameraDirectoryManager::isSelected(const UserSession& session) const
     return selected && sameSession(*selected, session);
 }
 
-void CameraDirectoryManager::bindLegacyDatabase(const std::string& dbId)
-{
-    bool loadPending;
-    {
-        std::scoped_lock lock(mMutex);
-        if (mSubscription != Subscription::Legacy || mLoadStage != LoadStage::Uninit ||
-            dbId.empty() || dbId != legacyDatabaseId())
-        {
-            return;
-        }
-        mLegacyDbId = dbId;
-        mLoadStage = LoadStage::DbBound;
-        loadPending = std::exchange(mLegacyLoadPending, false);
-    }
-    if (loadPending)
-    {
-        loadCameraDirectory();
-    }
-}
-
 void CameraDirectoryManager::onUserSessionReady(const UserSession& session)
 {
     {
         std::scoped_lock lock(mMutex);
-        if (mSubscription != Subscription::Account || mSession ||
+        if (!mAccountCallbacksEnabled || mSession ||
             session.userId.empty() || session.sessionId.empty() || session.dbId.empty())
         {
             return;
@@ -274,10 +236,6 @@ void CameraDirectoryManager::loadCameraDirectory()
     std::size_t loadAttempt;
     {
         std::scoped_lock lock(mMutex);
-        if (mSubscription == Subscription::Legacy && mLoadStage == LoadStage::Uninit)
-        {
-            mLegacyLoadPending = true;
-        }
         if (mLoadStage != LoadStage::DbBound || !(directory = selectedDirectoryLocked()))
         {
             return;

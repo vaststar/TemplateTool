@@ -7,6 +7,7 @@
 #include <ucf/services/DataWarehouseService/IDataWarehouseService.h>
 #include <ucf/services/NetworkService/INetworkService.h>
 #include <ucf/services/ClientInfoService/IClientInfoService.h>
+#include <ucf/services/AccountService/IAccountService.h>
 #include <ucf/services/ContactService/IContactService.h>
 #include <ucf/services/CameraDirectoryService/ICameraDirectoryService.h>
 #include <ucf/services/ImageService/IImageService.h>
@@ -66,6 +67,15 @@ std::weak_ptr<ucf::service::IClientInfoService> ServiceLocator::getClientInfoSer
     if (auto coreFramework = mCoreFramework.lock())
     {
         return coreFramework->getService<ucf::service::IClientInfoService>();
+    }
+    return {};
+}
+
+std::weak_ptr<ucf::service::IAccountService> ServiceLocator::getAccountService() const
+{
+    if (auto coreFramework = mCoreFramework.lock())
+    {
+        return coreFramework->getService<ucf::service::IAccountService>();
     }
     return {};
 }

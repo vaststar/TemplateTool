@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -14,10 +15,8 @@ namespace ucf::framework {
 
 namespace ucf::service {
 
-// Database I/O only for the shared client settings table (Language / Theme).
-// Holds no cached state and performs no fallback / default logic; the Model
-// decides what to do when a row is absent (std::nullopt) or when the DB cannot
-// be reached (callback never invoked → caller times out via its own mechanism).
+// Opens the shared database and provides persistence for language and theme.
+// The Model owns settings state and decides how to handle missing values.
 class ClientInfoDBAccess
 {
 public:
@@ -32,6 +31,8 @@ public:
     ClientInfoDBAccess& operator=(ClientInfoDBAccess&&) = delete;
 
 public:
+    [[nodiscard]] std::optional<std::string> openSharedDatabase(const std::filesystem::path& appDataRoot) const;
+
     void               setDatabaseId(const std::string& dbId);
     const std::string& getDatabaseId() const;
 

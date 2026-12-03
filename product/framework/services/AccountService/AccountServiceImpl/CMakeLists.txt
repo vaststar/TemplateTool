@@ -7,6 +7,7 @@ else()
 endif()
 
 set(account_service_sources
+    src/AccountAutoLoginNotificationSink.h
     src/AccountDBAccess.h
     src/AccountDBAccess.cpp
     src/AccountManager.h
@@ -18,13 +19,13 @@ set(account_service_sources
 )
 
 set(account_service_module_options
-    NO_INSTALL
     IDE_FOLDER framework/services
     TARGET_SOURCE_HEADER_BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/include
     TARGET_SOURCE_PUBLIC_HEADER
         include/ucf/services/AccountService/AccountServiceCreator.h
         include/ucf/services/AccountService/AccountServiceImplExport.h
     TARGET_INCLUDE_DIRECTORIES_BUILD_INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include
+    TARGET_INCLUDE_DIRECTORIES_INSTALL_INTERFACE include
     TARGET_ADD_LINK_LIBRARY_PUBLIC AccountServiceApi
     TARGET_ADD_LINK_LIBRARY_PRIVATE
         ClientInfoServiceApi
@@ -32,6 +33,7 @@ set(account_service_module_options
         DataWarehouseServiceApi
         DataWarehouseSchema
         FilePathUtils
+        ThreadPoolUtils
         UUIDUtils
 )
 
@@ -47,6 +49,7 @@ BuildModule(
 # AccountServiceTests supplies its own AccountManager::verifyAutoLogin definition.
 BuildModule(
     STATIC_LIB
+    NO_INSTALL
     MODULE_NAME AccountServiceImplForTests
     ${account_service_module_options}
     TARGET_SOURCE_PRIVATE ${account_service_sources}

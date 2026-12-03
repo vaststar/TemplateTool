@@ -37,6 +37,7 @@ public:
 
     Q_INVOKABLE void componentCompleted();
     Q_INVOKABLE void onWindowClosing();
+    Q_INVOKABLE void requestSignOut();
     Q_INVOKABLE bool startSystemResize(QWindow *window, int edges);
     Q_INVOKABLE bool applyNativeCaption(QWindow* window);
 
@@ -51,6 +52,7 @@ signals:
     void hideWindow();
     void showWindow();
     void minimizeWindow();
+    void signOutFinished(const QString& message);
     // Emitted on screen config change; QML re-fits via fitToScreen().
     void screenChanged();
 public slots:
@@ -71,4 +73,5 @@ private:
     std::shared_ptr<UIViewModelSignalBridge::MainWindowViewModelEmitter> mMainViewModelEmitter;
     AppUpgradeController* m_upgradeController = nullptr;
     MainWindowContentPageRegistry* m_pageRegistry = nullptr;
+    bool mSignedOut = false;
 };

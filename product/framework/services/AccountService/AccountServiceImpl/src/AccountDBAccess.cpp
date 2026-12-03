@@ -50,18 +50,18 @@ bool AccountDBAccess::bindSharedDatabase(const std::string& dbId)
     return mSharedDatabaseId == dbId;
 }
 
-std::optional<std::string> AccountDBAccess::loadAutoLoginUserId() const
+bool AccountDBAccess::loadAutoLoginUserId(std::optional<std::string>& candidate) const
 {
+    candidate.reset();
     const auto sharedDbId = sharedDatabaseId();
     const auto warehouse = sharedDbId.empty() ? nullptr : getDataWarehouseService();
-    if (!warehouse)
+    if (!warehouse || !warehouse->isDatabaseReady(sharedDbId))
     {
-        return std::nullopt;
+        return false;
     }
 
     using Table = db::schema::RememberedAccountTable;
 
-    std::optional<std::string> candidate;
     // Warehouse invokes the query callback before returning.
     warehouse->fetchFromDatabase(sharedDbId, Table::TableName,
         {Table::UserIdField, Table::AutoLoginEnabledField},
@@ -78,7 +78,30 @@ std::optional<std::string> AccountDBAccess::loadAutoLoginUserId() const
                 candidate = std::move(userId);
             }
         });
-    return candidate;
+    return true;
+}
+
+std::vector<std::string> AccountDBAccess::listLocalProfiles() const
+{
+    const auto sharedDbId = sharedDatabaseId();
+    const auto warehouse = sharedDbId.empty() ? nullptr : getDataWarehouseService();
+    if (!warehouse)
+    {
+        return {};
+    }
+
+    using Table = db::schema::LocalProfileTable;
+    std::vector<std::string> profiles;
+    warehouse->fetchFromDatabase(sharedDbId, Table::TableName, {Table::UserIdField}, {},
+        [&profiles](const model::DatabaseDataRecords& rows) {
+            profiles.reserve(rows.size());
+            for (const auto& row : rows)
+            {
+                profiles.push_back(row.getColumnData(Table::UserIdField).getStringValue());
+            }
+        });
+    std::ranges::sort(profiles);
+    return profiles;
 }
 
 bool AccountDBAccess::insertLocalProfile(const std::string& userId) const

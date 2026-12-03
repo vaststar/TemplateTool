@@ -27,9 +27,10 @@ struct TemporaryDirectory
 class ScopedStorageRoot
 {
 public:
-    explicit ScopedStorageRoot(const std::filesystem::path& path)
+    explicit ScopedStorageRoot(const std::filesystem::path& path, const char* variable = kVariable)
+        : mVariable(variable)
     {
-        if (const auto* previous = std::getenv(kVariable))
+        if (const auto* previous = std::getenv(mVariable))
         {
             mPrevious = previous;
         }
@@ -41,18 +42,19 @@ public:
 private:
 #if defined(_WIN32)
     static constexpr auto kVariable = "LOCALAPPDATA";
-    static int set(const char* value) { return _putenv_s(kVariable, value ? value : ""); }
+    int set(const char* value) const { return _putenv_s(mVariable, value ? value : ""); }
 #else
 #if defined(__APPLE__)
     static constexpr auto kVariable = "HOME";
 #else
     static constexpr auto kVariable = "XDG_DATA_HOME";
 #endif
-    static int set(const char* value)
+    int set(const char* value) const
     {
-        return value ? setenv(kVariable, value, 1) : unsetenv(kVariable);
+        return value ? setenv(mVariable, value, 1) : unsetenv(mVariable);
     }
 #endif
+    const char* mVariable;
     std::optional<std::string> mPrevious;
 };
 

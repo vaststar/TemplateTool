@@ -7,6 +7,7 @@ class IInvocationService;
 class IDataWarehouseService;
 class INetworkService;
 class IClientInfoService;
+class IAccountService;
 class IContactService;
 class ICameraDirectoryService;
 class IImageService;
@@ -28,6 +29,7 @@ public:
     [[nodiscard]] virtual std::weak_ptr<ucf::service::IDataWarehouseService> getDataWarehouseService() const = 0;
     [[nodiscard]] virtual std::weak_ptr<ucf::service::INetworkService> getNetworkService() const = 0;
     [[nodiscard]] virtual std::weak_ptr<ucf::service::IClientInfoService> getClientInfoService() const = 0;
+    [[nodiscard]] virtual std::weak_ptr<ucf::service::IAccountService> getAccountService() const = 0;
     [[nodiscard]] virtual std::weak_ptr<ucf::service::IContactService> getContactService() const = 0;
     [[nodiscard]] virtual std::weak_ptr<ucf::service::ICameraDirectoryService> getCameraDirectoryService() const = 0;
     [[nodiscard]] virtual std::weak_ptr<ucf::service::IImageService> getImageService() const = 0;

@@ -1,11 +1,5 @@
 #include "ContactManager.h"
 
-#include <utility>
-
-#include <ucf/CoreFramework/ICoreFramework.h>
-#include <ucf/services/ClientInfoService/IClientInfoService.h>
-#include <ucf/services/DataWarehouseService/DatabaseConfig.h>
-
 #include "Adapters/ContactAdapter.h"
 #include "ContactModel.h"
 #include "ContactServiceLogger.h"
@@ -14,8 +8,8 @@ namespace ucf::service {
 
 ContactManager::ContactManager(ucf::framework::ICoreFrameworkWPtr coreFramework)
     : mCoreFrameworkWPtr(coreFramework)
-    , mContactModel(std::make_unique<ContactModel>(coreFramework))
-    , mContactAdapter(std::make_unique<ucf::adapter::ContactAdapter>(coreFramework))
+    , mContactModel(std::make_unique<ContactModel>(mCoreFrameworkWPtr))
+    , mContactAdapter(std::make_unique<ucf::adapter::ContactAdapter>(mCoreFrameworkWPtr))
 {
     SERVICE_LOG_DEBUG("ContactManager constructed, address: " << this);
 }
@@ -72,8 +66,7 @@ Entries ContactManager::writeContacts(const Entries& entries, Method method, Eve
             return {};
         }
         session = *mSession;
-        const auto dbId = session.dbId.empty() ? legacyDatabaseId() : session.dbId;
-        accepted = (mContactModel.get()->*method)(session.userId, dbId, entries, failures);
+        accepted = (mContactModel.get()->*method)(session.userId, session.dbId, entries, failures);
     }
     if (!accepted.empty() && isCurrentSession(session))
     {
@@ -142,49 +135,16 @@ std::vector<std::string> ContactManager::removeContactRelations(const std::vecto
 
 // ===== Lifecycle =====
 
-std::string ContactManager::legacyDatabaseId() const
-{
-    const auto coreFramework = mCoreFrameworkWPtr.lock();
-    const auto clientInfo = coreFramework ? coreFramework->getService<IClientInfoService>().lock() : nullptr;
-    return clientInfo ? clientInfo->getSharedDBConfig().getDBId() : std::string{};
-}
-
-void ContactManager::bindLegacyDatabase(const std::string& dbId)
-{
-    if (dbId.empty() || legacyDatabaseId() != dbId)
-    {
-        return;
-    }
-    {
-        std::scoped_lock lock(mMutex);
-        if (mUsesAccountSessions || !mSession || (!mSession->dbId.empty() && mSession->dbId != dbId))
-        {
-            return;
-        }
-        if (mSession->dbId.empty())
-        {
-            mContactModel->prepareDirectory(mSession->userId, dbId);
-            mSession->dbId = dbId;
-        }
-    }
-    loadContactDirectory();
-}
-
-void ContactManager::enableAccountSessions()
+void ContactManager::clearSession()
 {
     std::scoped_lock lock(mMutex);
     releaseSessionLocked();
-    mUsesAccountSessions = true;
 }
 
 bool ContactManager::startSession(const UserSession& session)
 {
-    if (session.userId.empty() || session.sessionId.empty() || session.dbId.empty())
-    {
-        return false;
-    }
     std::scoped_lock lock(mMutex);
-    if (!mUsesAccountSessions || mSession)
+    if (mSession)
     {
         return false;
     }
@@ -196,7 +156,7 @@ bool ContactManager::startSession(const UserSession& session)
 bool ContactManager::endSession(const UserSession& session)
 {
     std::scoped_lock lock(mMutex);
-    if (!mUsesAccountSessions || !matchesSessionLocked(session))
+    if (!matchesSessionLocked(session))
     {
         return false;
     }
@@ -207,7 +167,7 @@ bool ContactManager::endSession(const UserSession& session)
 bool ContactManager::endPreviousSession(const UserSession& nextSession)
 {
     std::scoped_lock lock(mMutex);
-    if (!mUsesAccountSessions || !mSession || matchesSessionLocked(nextSession))
+    if (!mSession || matchesSessionLocked(nextSession))
     {
         return false;
     }
@@ -242,7 +202,7 @@ void ContactManager::loadContactDirectory()
     ContactModel::LoadAction action;
     {
         std::scoped_lock lock(mMutex);
-        if (!mSession || mSession->dbId.empty())
+        if (!mSession)
         {
             return;
         }

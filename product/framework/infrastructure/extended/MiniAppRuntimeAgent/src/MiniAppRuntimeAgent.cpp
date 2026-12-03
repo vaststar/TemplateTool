@@ -39,8 +39,8 @@ std::string wrapDispatch(const std::string& json)
 class RuntimeWebViewCallback : public ucf::infrastructure::webview::IWebViewCallback
 {
 public:
-    explicit RuntimeWebViewCallback(MiniAppRuntimeAgent* owner)
-        : m_owner(owner)
+    explicit RuntimeWebViewCallback(std::weak_ptr<MiniAppRuntimeAgent> owner)
+        : m_owner(std::move(owner))
     {
     }
 
@@ -52,7 +52,7 @@ public:
     void onWebViewReady() override;
 
 private:
-    MiniAppRuntimeAgent* m_owner = nullptr; // not owned
+    std::weak_ptr<MiniAppRuntimeAgent> m_owner;
 };
 
 class MiniAppRuntimeAgent::Impl
@@ -72,49 +72,49 @@ public:
 
 void RuntimeWebViewCallback::onUrlChanged(const std::string& url)
 {
-    if (m_owner)
+    if (const auto owner = m_owner.lock())
     {
-        m_owner->onWebViewUrlChanged(url);
+        owner->onWebViewUrlChanged(url);
     }
 }
 
 void RuntimeWebViewCallback::onTitleChanged(const std::string& title)
 {
-    if (m_owner)
+    if (const auto owner = m_owner.lock())
     {
-        m_owner->onWebViewTitleChanged(title);
+        owner->onWebViewTitleChanged(title);
     }
 }
 
 void RuntimeWebViewCallback::onLoadFinished(bool success)
 {
-    if (m_owner)
+    if (const auto owner = m_owner.lock())
     {
-        m_owner->onWebViewLoadFinished(success);
+        owner->onWebViewLoadFinished(success);
     }
 }
 
 void RuntimeWebViewCallback::onLoadFailed(int errorCode, const std::string& errorMsg)
 {
-    if (m_owner)
+    if (const auto owner = m_owner.lock())
     {
-        m_owner->onWebViewLoadFailed(errorCode, errorMsg);
+        owner->onWebViewLoadFailed(errorCode, errorMsg);
     }
 }
 
 void RuntimeWebViewCallback::onScriptMessage(const std::string& channel, const std::string& payload)
 {
-    if (m_owner)
+    if (const auto owner = m_owner.lock())
     {
-        m_owner->onWebViewScriptMessage(channel, payload);
+        owner->onWebViewScriptMessage(channel, payload);
     }
 }
 
 void RuntimeWebViewCallback::onWebViewReady()
 {
-    if (m_owner)
+    if (const auto owner = m_owner.lock())
     {
-        m_owner->onWebViewReady();
+        owner->onWebViewReady();
     }
 }
 
@@ -190,7 +190,7 @@ bool MiniAppRuntimeAgent::initialize(const MiniAppRuntimeAgentConfig& config)
             return false;
         }
 
-        m_impl->callback = std::make_shared<RuntimeWebViewCallback>(this);
+        m_impl->callback = std::make_shared<RuntimeWebViewCallback>(weak_from_this());
         m_impl->webView->registerCallback(m_impl->callback);
 
         auto resolver = std::make_shared<RuntimeResourceResolver>(config.appId, config.packageDir, config.appScheme);

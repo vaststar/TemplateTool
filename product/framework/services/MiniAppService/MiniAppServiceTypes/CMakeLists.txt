@@ -8,6 +8,7 @@ set(MODULE_HEADER_BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/include)
 set(MODULE_HEADER_FILES
     include/ucf/services/MiniAppService/MiniAppServiceTypesExport.h
     include/ucf/services/MiniAppService/MiniAppManifest.h
+    include/ucf/services/MiniAppService/MiniAppLaunchContext.h
 )
 set(MODULE_SOURCE_PRIVATE
     src/MiniAppManifest.cpp

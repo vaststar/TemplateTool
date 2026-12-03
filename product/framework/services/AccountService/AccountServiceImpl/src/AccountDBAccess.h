@@ -4,6 +4,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include <ucf/CoreFramework/ICoreFramework.h>
 #include <ucf/services/AccountService/AccountServiceImplExport.h>
@@ -19,7 +20,8 @@ public:
     ACCOUNT_SERVICE_IMPL_API explicit AccountDBAccess(framework::ICoreFrameworkWPtr coreFramework);
 
     [[nodiscard]] bool bindSharedDatabase(const std::string& dbId);
-    [[nodiscard]] std::optional<std::string> loadAutoLoginUserId() const;
+    [[nodiscard]] bool loadAutoLoginUserId(std::optional<std::string>& candidate) const;
+    [[nodiscard]] std::vector<std::string> listLocalProfiles() const;
     [[nodiscard]] bool insertLocalProfile(const std::string& userId) const;
     [[nodiscard]] std::optional<bool> loadLocalProfileRestorePermission(const std::string& userId) const;
     [[nodiscard]] bool saveRememberedAccount(const std::string& userId, bool remember) const;

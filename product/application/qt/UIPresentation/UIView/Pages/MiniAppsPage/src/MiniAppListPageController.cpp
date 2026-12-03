@@ -106,21 +106,27 @@ void MiniAppListPageController::launchMiniApp(const QString& id)
     }
 
     const QString appId = QString::fromStdString(app.id);
-    if (auto it = mWindows.constFind(appId); it != mWindows.constEnd() && !it.value().isNull())
+    if (const auto running = mWindows.value(appId))
     {
-        UIVIEW_LOG_INFO("launchMiniApp: raise running app, id:" << appId.toStdString());
-        auto* win = it.value().data();
-        win->show();
-        win->raise();
-        win->activateWindow();
-        return;
+        if (running->isRuntimeCurrent())
+        {
+            UIVIEW_LOG_INFO("launchMiniApp: raise running app, id:" << appId.toStdString());
+            running->show();
+            running->raise();
+            running->activateWindow();
+            return;
+        }
+        running->close();
     }
 
     UIVIEW_LOG_INFO("launchMiniApp: launch app, id:" << appId.toStdString());
     auto* window = new MiniAppsPage::MiniAppHostWindow(appId, QString::fromStdString(app.name));
     mWindows.insert(appId, window);
     QObject::connect(window, &QObject::destroyed, this, [this, appId]() {
-        mWindows.remove(appId);
+        if (mWindows.value(appId).isNull())
+        {
+            mWindows.remove(appId);
+        }
     });
     window->initialize(this);
 }
@@ -174,7 +180,7 @@ void MiniAppListPageController::uninstallMiniApp(const QString& id)
     UIView::UIViewMessageBoxHelper::showDestructiveConfirm(
         *ctx,
         tr("Uninstall Mini App"),
-        tr("Uninstall \"%1\"? This removes its package and data.").arg(appName),
+        tr("Uninstall \"%1\"? The shared package will be removed.").arg(appName),
         tr("Uninstall"),
         [this, id](bool accepted) {
             if (!accepted || !mViewModel)

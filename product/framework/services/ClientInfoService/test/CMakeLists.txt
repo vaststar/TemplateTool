@@ -17,13 +17,12 @@ BuildUnitTestModule(
         DataWarehouseServiceImpl
         ClientInfoServiceImpl
         CoreFrameworkApi
-        FakeClientInfoService
+        CoreFrameworkImpl
         FakeCoreFramework
         FilePathUtils
-        SinkNotifier
     TARGET_INCLUDE_FOLDER
         .
-        ../ClientInfoServiceImpl/src
+        ../../AccountService/test
         ../../AccountService/AccountServiceImpl/src
     IDE_FOLDER
         framework/services/test

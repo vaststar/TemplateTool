@@ -2,6 +2,8 @@
 
 #include <utility>
 
+#include <QThread>
+
 #include <AppContext/AppContext.h>
 #include <commonhead/viewmodels/ViewModelFactory/IViewModelFactory.h>
 #include <commonhead/viewmodels/MiniAppRuntimeViewModel/IMiniAppRuntimeViewModel.h>
@@ -14,7 +16,16 @@ namespace MiniAppsPage {
 
 MiniAppInstanceController::MiniAppInstanceController(QString appId, QObject* parent)
     : UIViewController(parent)
-    , mEmitter(std::make_shared<UIViewModelSignalBridge::MiniAppRuntimeViewModelEmitter>())
+    , mEmitter(new UIViewModelSignalBridge::MiniAppRuntimeViewModelEmitter, [](auto* emitter) {
+        if (emitter->thread() == QThread::currentThread())
+        {
+            delete emitter;
+        }
+        else
+        {
+            emitter->deleteLater();
+        }
+    })
     , mAppId(std::move(appId))
 {
     UIVIEW_LOG_DEBUG("MiniAppInstanceController constructed, address: " << this
@@ -25,6 +36,11 @@ MiniAppInstanceController::~MiniAppInstanceController()
 {
     UIVIEW_LOG_DEBUG("MiniAppInstanceController destroying, address: " << this
                      << ", appId: " << mAppId.toStdString());
+    stop();
+}
+
+void MiniAppInstanceController::stop()
+{
     if (mViewModel)
     {
         mViewModel->stop();
@@ -34,6 +50,11 @@ MiniAppInstanceController::~MiniAppInstanceController()
 std::uintptr_t MiniAppInstanceController::nativeHostHandle() const
 {
     return mViewModel ? mViewModel->nativeHostHandle() : 0;
+}
+
+bool MiniAppInstanceController::isRuntimeCurrent() const
+{
+    return mViewModel && mViewModel->isRuntimeCurrent();
 }
 
 void MiniAppInstanceController::init()
@@ -58,10 +79,24 @@ void MiniAppInstanceController::init()
     // Relay the runtime's load events as this controller's own signals so the
     // host window can observe them without touching the emitter.
     using Emitter = UIViewModelSignalBridge::MiniAppRuntimeViewModelEmitter;
-    QObject::connect(mEmitter.get(), &Emitter::signals_onLoadFinished,
-                     this, &MiniAppInstanceController::loadFinished);
-    QObject::connect(mEmitter.get(), &Emitter::signals_onLoadFailed,
-                     this, &MiniAppInstanceController::loadFailed);
+    QObject::connect(mEmitter.get(), &Emitter::signals_onLoadFinished, this, [this](bool success) {
+        if (isRuntimeCurrent())
+        {
+            emit loadFinished(success);
+        }
+    }, Qt::QueuedConnection);
+    QObject::connect(mEmitter.get(), &Emitter::signals_onLoadFailed, this, [this](int code, const QString& message) {
+        if (isRuntimeCurrent())
+        {
+            emit loadFailed(code, message);
+        }
+    }, Qt::QueuedConnection);
+    QObject::connect(mEmitter.get(), &Emitter::signals_onRuntimeInvalidated, this, [this] {
+        if (!isRuntimeCurrent())
+        {
+            emit runtimeInvalidated();
+        }
+    }, Qt::QueuedConnection);
 
     // Register before start() so we do not miss lifecycle events fired during
     // initialization.
@@ -69,6 +104,11 @@ void MiniAppInstanceController::init()
     mViewModel->initViewModel();
     // Start first: the runtime only exposes its native web-view window after start().
     mViewModel->start(mAppId.toStdString());
+    if (!isRuntimeCurrent())
+    {
+        emit runtimeInvalidated();
+        return;
+    }
     UIVIEW_LOG_INFO("MiniAppInstanceController runtime started, id=" << mAppId.toStdString());
 
     emit runtimeStarted();

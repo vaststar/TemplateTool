@@ -25,6 +25,7 @@
 
 #include "AppUpgrade/AppUpgradeController.h"
 #include "UIEvents/UIAboutEvent.h"
+#include "UIEvents/UIAccountSessionEvents.h"
 #include "UIEvents/UIMainWindowEvent.h"
 #include "UIEvents/UIScreenChangedEvent.h"
 #include "UIEvents/UISettingsEvent.h"
@@ -50,7 +51,7 @@ MainWindowController::~MainWindowController()
 void MainWindowController::init()
 {
     // Listen for events from EventBus
-    listenUIEvents<UIMainWindowEvent, UIAboutEvent, UIScreenChangedEvent, UISettingsEvent>();
+    listenUIEvents<UIMainWindowEvent, UIAboutEvent, UIAccountSignOutFinishedEvent, UIScreenChangedEvent, UISettingsEvent>();
 
     mMainViewModel = getViewModelFactory()->createMainWindowViewModelInstance();
     mMainViewModelEmitter = std::make_shared<UIViewModelSignalBridge::MainWindowViewModelEmitter>();
@@ -80,6 +81,7 @@ void MainWindowController::openCamera()
     auto win = getViewFactory()->createQmlItemWindow(
         kMediaCameraViewQml);
     if (!win) return;
+    win->QObject::setParent(this);
     if (auto* mediaController = UIUtilities::QmlWindowPropertyResolver::resolveObjectAs<MediaCameraViewController>(
             win, "controller"))
     {
@@ -152,8 +154,21 @@ void MainWindowController::componentCompleted()
     emit visibleChanged();
 }
 
+void MainWindowController::requestSignOut()
+{
+    if (!mSignedOut)
+    {
+        sendUIEvent<UIAccountSignOutRequestedEvent>();
+    }
+}
+
 void MainWindowController::onWindowClosing()
 {
+    if (mSignedOut)
+    {
+        return;
+    }
+
     UIVIEW_LOG_INFO(
         "Main window close event received; UI teardown starts after this point"
         ", controller address: "
@@ -255,6 +270,21 @@ QRect MainWindowController::fitToScreen(int x, int y, int width, int height) con
 
 bool MainWindowController::event(QEvent* event)
 {
+    if (event->type() == UIAccountSignOutFinishedEvent::eventType())
+    {
+        using Result = UIAccountSignOutFinishedEvent::Result;
+        const auto result = static_cast<UIAccountSignOutFinishedEvent*>(event)->result;
+        if (result == Result::SignedOut)
+        {
+            mSignedOut = true;
+            emit signOutFinished({});
+        }
+        else
+        {
+            emit signOutFinished(result == Result::Busy ? tr("The account is busy. Try again.") : tr("Try again."));
+        }
+        return true;
+    }
     if (event->type() == UISettingsEvent::eventType())
     {
         switch (static_cast<UISettingsEvent*>(event)->mAction)

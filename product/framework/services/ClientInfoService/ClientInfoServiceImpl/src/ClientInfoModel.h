@@ -2,7 +2,10 @@
 
 #include <atomic>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
 
 #include <ucf/services/ClientInfoService/ClientInfoTypes.h>
@@ -19,10 +22,8 @@ namespace ucf::service {
 
 class ClientInfoDBAccess;
 
-// In-memory client settings (language, theme) coordinated with database
-// persistence. Owns ClientInfoDBAccess for all DB I/O so the rest of the service
-// never sees IDataWarehouseService directly. Drives a small state machine that
-// reports initialization/load results via the sink. Failed loads remain retryable.
+// Owns ClientInfoDBAccess and coordinates database startup and settings loading.
+// Reports initialization and load results via the sink.
 class ClientInfoModel : public ucf::utilities::SinkNotifier<IClientInfoNotificationSink>
 {
 public:
@@ -43,24 +44,13 @@ public:
     void setLanguage(model::LanguageType languageType);
     void setTheme   (model::ThemeType    themeType);
 
-    // ===== Lifecycle =====
-    // Reports a failed DB initialization request before settings loading starts.
-    // Does not change load/binding state; explicit requests may report again.
-    void reportInitializationFailure(ClientInfoLoadError error);
-
-    // Called when DataWarehouseService reports the shared DB ready. Only binds the
-    // DB id (Uninit → DbBound) and does NOT trigger any load. Callers must invoke
-    // loadSettings() explicitly. If loadSettings() was called before bindDatabase(),
-    // the parked request is auto-promoted here.
-    void bindDatabase(const std::string& dbId);
-
-    // Explicit load entry point. Safe to call in any order relative to bindDatabase():
-    // if the DB is not yet bound the request is parked and replayed once bindDatabase()
-    // arrives. Once DbBound the call transitions to Loading and dispatches the two
-    // async queries; finishLoadSuccess / finishLoadFailure fires exactly once.
-    void loadSettings();
+    // ===== Startup =====
+    [[nodiscard]] std::optional<std::string> openSharedDatabase(const std::filesystem::path& appDataRoot) const;
+    void loadSharedDatabaseSettings(const std::string& dbId);
 
 private:
+    void bindDatabase(const std::string& dbId);
+    void loadSettings();
     void finishLoadSuccess();
     void finishLoadFailure(ClientInfoLoadError error);
 
@@ -79,9 +69,7 @@ private:
     std::atomic<model::ThemeType>             mTheme{model::ThemeType::SystemDefault};
     std::atomic<LoadStage>                    mLoadStage{LoadStage::Uninit};
 
-    // Set when loadSettings() is called before bindDatabase(); bindDatabase() then
-    // auto-promotes the load once the DB id has been set.
-    std::atomic<bool>                         mLoadPending{false};
+    std::once_flag                          mDatabaseBinding;
 };
 
 } // namespace ucf::service

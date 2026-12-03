@@ -42,6 +42,9 @@ public:
     /// now populated and safe to read.
     virtual void onMiniAppServiceReady() {}
 
+    /// A running mini-app must discard work owned by this session.
+    virtual void onMiniAppSessionEnded(const std::string& /*sessionId*/) {}
+
     /// A mini-app was successfully installed. Carries the newly installed
     /// app's manifest.
     virtual void onMiniAppInstalled(const model::MiniAppManifest& /*app*/) {}

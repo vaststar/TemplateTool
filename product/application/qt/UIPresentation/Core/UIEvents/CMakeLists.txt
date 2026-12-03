@@ -14,6 +14,7 @@ set(MODULE_HEADER_BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/include)
 set(MODULE_HEADER_FILES
     include/UIEvents/UIEventsExport.h
     include/UIEvents/UIAboutEvent.h
+    include/UIEvents/UIAccountSessionEvents.h
     include/UIEvents/UIMainWindowEvent.h
     include/UIEvents/UIScreenChangedEvent.h
     include/UIEvents/UISettingsEvent.h
@@ -22,6 +23,7 @@ set(MODULE_HEADER_FILES
 
 set(MODULE_SOURCE_PRIVATE
     src/UIAboutEvent.cpp
+    src/UIAccountSessionEvents.cpp
     src/UIMainWindowEvent.cpp
     src/UIScreenChangedEvent.cpp
     src/UISettingsEvent.cpp

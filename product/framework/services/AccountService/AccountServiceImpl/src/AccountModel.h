@@ -4,6 +4,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include <ucf/CoreFramework/ICoreFramework.h>
 #include <ucf/services/AccountService/AccountTypes.h>
@@ -21,8 +22,9 @@ public:
     ~AccountModel();
 
     [[nodiscard]] bool bindSharedDatabase(const std::string& dbId);
+    [[nodiscard]] std::vector<std::string> listLocalProfiles() const;
     [[nodiscard]] std::optional<std::string> createLocalProfile() const;
-    [[nodiscard]] std::optional<std::string> loadAutoLoginUserId() const;
+    [[nodiscard]] bool loadAutoLoginUserId(std::optional<std::string>& candidate) const;
     [[nodiscard]] std::optional<bool> loadLocalProfileRestorePermission(const std::string& userId) const;
     [[nodiscard]] bool saveRememberedAccount(const std::string& userId, bool remember) const;
     [[nodiscard]] std::optional<UserSession> prepareSession(const std::string& userId) const;

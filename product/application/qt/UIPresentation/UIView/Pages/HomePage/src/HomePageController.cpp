@@ -66,6 +66,7 @@ void HomePageController::openCamera()
         UIVIEW_LOG_WARN("failed to create MediaCameraView window");
         return;
     }
+    win->QObject::setParent(this);
     if (auto* mediaController = UIUtilities::QmlWindowPropertyResolver::resolveObjectAs<MediaCameraViewController>(
             win, "controller"))
     {
@@ -94,6 +95,7 @@ void HomePageController::openCameraMonitor()
         UIVIEW_LOG_WARN("failed to create CameraMonitorView window");
         return;
     }
+    win->QObject::setParent(this);
     if (auto* monitorController = UIUtilities::QmlWindowPropertyResolver::resolveObjectAs<CameraMonitorViewController>(
             win, "controller"))
     {

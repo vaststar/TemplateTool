@@ -2,10 +2,10 @@
 
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
-#include <ucf/services/ClientInfoService/ClientInfoServiceImplExport.h>
 #include <ucf/services/ClientInfoService/ClientInfoTypes.h>
 #include <ucf/utilities/SinkNotifier/SinkNotifier.h>
 
@@ -18,13 +18,7 @@ namespace ucf::framework{
 
 namespace ucf::service{
 
-namespace model {
-    class SqliteDBConfig;
-}
-
 class ClientInfoModel;
-class IDataWarehouseService;
-enum class InitializeDBResult;
 
 // Aggregates client-side metadata (paths, version, product info) and delegates
 // all mutable client settings (language / theme) to ClientInfoModel. Holds no
@@ -54,22 +48,9 @@ public:
     model::ThemeType              getCurrentThemeType() const;
     std::vector<model::ThemeType> getSupportedThemeTypes() const;
 
-    // ===== Shared DB lifecycle =====
-    static constexpr auto kSharedDatabaseId = "shared";
-    [[nodiscard]] static CLIENT_INFO_SERVICE_IMPL_API InitializeDBResult initializeSharedDatabase(
-        IDataWarehouseService& warehouse, const std::filesystem::path& appDataRoot);
-    [[nodiscard]] InitializeDBResult initializeSharedDatabase() const;
-    model::SqliteDBConfig getSharedDBConfig() const;
-    void                  initializeAppClient();
-
-    // Forwards to ClientInfoModel::bindDatabase after filtering events that do
-    // not refer to the shared DB owned by this service. Only binds the DB id;
-    // does NOT trigger any load — call loadSettings() explicitly for that.
-    void databaseInitialized(const std::string& dbId);
-
-    // Explicit load entry. Safe to call before databaseInitialized(): the request
-    // is parked inside the Model and replayed when the DB id arrives.
-    void loadSettings();
+    // ===== Startup delegated to ClientInfoModel =====
+    [[nodiscard]] std::optional<std::string> openSharedDatabase() const;
+    void loadSharedDatabaseSettings(const std::string& dbId);
 
     // Late-subscriber short-circuit query, delegated to the Model.
     bool isReady() const;
@@ -88,18 +69,6 @@ public:
     std::string getTempStoragePath() const;
     std::string getExecutablePath() const;
     std::string getInstallDirectory() const;
-
-    // ===== Mini app path helpers =====
-    // Installed mini app packages (code/assets). Re-downloadable but treated as
-    // persistent installed state, so it lives under the data dir. Per-app dirs
-    // are namespaced by appId under this root.
-    std::string getMiniAppPackageStoragePath() const;
-    // Per-mini-app persistent runtime data (KV/localStorage, user files). Not
-    // re-generatable, so it lives under the data dir, namespaced by appId.
-    std::string getMiniAppDataStoragePath() const;
-    // Purely derived mini app cache (WebEngine http cache, temp downloads).
-    // Safe to purge, so it lives under the cache dir, namespaced by appId.
-    std::string getMiniAppCacheStoragePath() const;
 
 private:
     const ucf::framework::ICoreFrameworkWPtr mCoreFrameworkWPtr;

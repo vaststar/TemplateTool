@@ -6,9 +6,8 @@
 
 namespace commonHead::viewModels {
 
-// Built-in "system" bridge module (no permissions). Reference handler owned by
-// the runtime view model. All content is supplied by the view model layer at
-// construction time, so this stays free of any Qt/platform dependency.
+// Built-in "system" bridge module (no permissions). The runtime view model
+// supplies the service's launch details at construction time.
 //   system.getInfo -> { platform, appId, appName, appVersion, sdkVersion }
 class SystemBridgeHandler : public ucf::agents::IBridgeMethodHandler
 {

@@ -3,6 +3,7 @@
 #include <commonhead/CommonHeadFramework/ICommonHeadFramework.h>
 #include <commonhead/viewmodels/InvocationViewModel/InvocationViewModelCreator.h>
 #include <commonhead/viewmodels/AppUIViewModel/AppUIViewModelCreator.h>
+#include <commonhead/viewmodels/AccountViewModel/AccountViewModelCreator.h>
 #include <commonhead/viewmodels/ClientInfoViewModel/ClientInfoViewModelCreator.h>
 #include <commonhead/viewmodels/PermissionViewModel/PermissionViewModelCreator.h>
 #include <commonhead/viewmodels/ContactListViewModel/ContactListViewModelCreator.h>
@@ -150,5 +151,10 @@ std::shared_ptr<commonHead::viewModels::IMiniAppListViewModel> ViewModelFactory:
 std::shared_ptr<commonHead::viewModels::IMiniAppRuntimeViewModel> ViewModelFactory::createMiniAppRuntimeViewModelInstance() const
 {
     return impl::createMiniAppRuntimeViewModel(mCommonHeadFramework);
+}
+
+std::shared_ptr<commonHead::viewModels::IAccountViewModel> ViewModelFactory::createAccountViewModelInstance() const
+{
+    return impl::createAccountViewModel(mCommonHeadFramework);
 }
 } // namespace commonHead::viewModels
