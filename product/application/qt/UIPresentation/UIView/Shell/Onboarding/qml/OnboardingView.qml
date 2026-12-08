@@ -52,10 +52,23 @@ UTDialog {
         function onHideRequested() { root.hide() }
     }
 
-    UTText {
+    ColumnLayout {
+        id: signInProgress
         anchors.centerIn: parent
         visible: !root.controller.loginRequired
-        text: root.controller.signInStarted ? qsTr("Signing in…") : qsTr("Checking sign-in status…")
+        spacing: 12
+
+        UTBusyIndicator {
+            objectName: "onboardingBusyIndicator"
+            Layout.alignment: Qt.AlignHCenter
+            running: root.visible && signInProgress.visible
+        }
+
+        UTText {
+            objectName: "onboardingStatusText"
+            Layout.alignment: Qt.AlignHCenter
+            text: root.controller.signInStarted ? qsTr("Signing in…") : qsTr("Checking sign-in status…")
+        }
     }
 
     ColumnLayout {

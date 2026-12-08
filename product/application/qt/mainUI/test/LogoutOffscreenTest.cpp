@@ -1,5 +1,6 @@
 #include <QAbstractItemModel>
 #include <QGuiApplication>
+#include <QMetaMethod>
 #include <QPointer>
 #include <QQuickItem>
 #include <QQuickView>
@@ -32,7 +33,10 @@ const auto kProfileB = QStringLiteral("22222222-2222-4222-8222-222222222222");
 const auto kUnnamedProfile = QStringLiteral("33333333-3333-4333-8333-333333333333");
 const auto kSharedDisplayName = QStringLiteral("Shared display name");
 const auto kProfileBDisplayName = QStringLiteral("Profile <b>B</b>");
+enum class Scenario { Logout, NoRememberedAccount, RestoreFailure };
+
 std::atomic<int> rememberedAccountReads{0};
+Scenario scenario = Scenario::Logout;
 bool testPassed = false;
 
 void require(bool condition, const char* message)
@@ -262,6 +266,17 @@ void verifyDisplayNameEditing(QQuickWindow* main)
     qInfo("Display name editing preserved the failed input, retried, and cleared the name");
 }
 
+bool showsOnboardingProgress(QQuickWindow* window, const char* message)
+{
+    const auto* spinner = namedItem(window, QStringLiteral("onboardingBusyIndicator"));
+    const auto* status = namedItem(window, QStringLiteral("onboardingStatusText"));
+    const auto* picker = namedItem(window, QStringLiteral("localProfilePicker"));
+    return spinner && spinner->isVisible() && spinner->property("running").toBool()
+        && status && status->isVisible()
+        && status->property("text").toString() == QCoreApplication::translate("OnboardingView", message)
+        && picker && !picker->isVisible();
+}
+
 class OnboardingShowObserver final : public QObject
 {
 public:
@@ -276,6 +291,7 @@ public:
     QPointer<QQuickWindow> firstWindow;
     int shown = 0;
     bool firstShowChecking = false;
+    bool startupSigningIn = false;
     bool reusedWindow = true;
     bool manualBeforeMainClose = false;
     bool gridCleared = false;
@@ -295,7 +311,19 @@ private:
             if (++shown == 1)
             {
                 firstWindow = window;
-                firstShowChecking = !manual && !controller->property("signInStarted").toBool();
+                firstShowChecking = !manual && !controller->property("signInStarted").toBool()
+                    && showsOnboardingProgress(window, "Checking sign-in status…");
+                const auto* metaObject = controller->metaObject();
+                const int signal = metaObject->indexOfSignal("loginStageChanged()");
+                if (signal >= 0)
+                {
+                    QMetaObject::connect(controller, metaObject->method(signal), this, [this, window, controller] {
+                        if (controller->property("signInStarted").toBool())
+                        {
+                            startupSigningIn = startupSigningIn || showsOnboardingProgress(window, "Signing in…");
+                        }
+                    }, Qt::DirectConnection);
+                }
             }
             else
             {
@@ -317,8 +345,10 @@ void runLogoutScenario(OnboardingShowObserver& onboardingOrder)
             "Remembered profile A did not reach MainWindow");
     QPointer mainA(visibleWindow(u"MainWindow"));
     const auto onboarding = onboardingOrder.firstWindow;
-    require(onboardingOrder.shown == 1 && onboardingOrder.firstShowChecking && onboarding && !onboarding->isVisible(),
+    require(onboardingOrder.shown == 1 && onboarding && !onboarding->isVisible(),
             "A's auto-login must hide the original Onboarding window");
+    require(onboardingOrder.firstShowChecking && onboardingOrder.startupSigningIn,
+            "Startup must show checking and signing-in text with a running spinner before opening MainWindow");
     auto* onboardingController = onboarding->property("controller").value<QObject*>();
     require(onboardingController && onboardingController->property("signInStarted").toBool() && rememberedAccountReads.load() == 1,
             "A's initial Onboarding check must start exactly one remembered account read");
@@ -560,6 +590,43 @@ void runLogoutScenario(OnboardingShowObserver& onboardingOrder)
     require(visibleWindow(u"MainWindow")->close(), "Could not close B's main window");
 }
 
+void runStartupFallback(const OnboardingShowObserver& onboardingOrder)
+{
+    QQuickWindow* onboarding = nullptr;
+    require(QTest::qWaitFor([&] {
+        onboarding = visibleWindow(u"OnboardingWindow");
+        const auto* picker = onboarding ? namedItem(onboarding, QStringLiteral("localProfilePicker")) : nullptr;
+        const auto* signIn = onboarding ? namedItem(onboarding, QStringLiteral("localLoginButton")) : nullptr;
+        return picker && picker->isVisible() && signIn && signIn->isVisible() && signIn->isEnabled();
+    }, 8'000), "The startup fallback did not show the manual sign-in form");
+    require(onboarding == onboardingOrder.firstWindow && onboardingOrder.shown == 1
+                && onboardingOrder.firstShowChecking && !visibleWindow(u"MainWindow"),
+            "The startup fallback must reuse Onboarding without opening MainWindow");
+
+    const auto* spinner = namedItem(onboarding, QStringLiteral("onboardingBusyIndicator"));
+    const auto* status = namedItem(onboarding, QStringLiteral("onboardingStatusText"));
+    require(spinner && !spinner->isVisible() && !spinner->property("running").toBool()
+                && status && !status->isVisible(),
+            "The manual sign-in form must hide and stop the startup spinner");
+
+    const bool restoreFailed = scenario == Scenario::RestoreFailure;
+    require(onboardingOrder.startupSigningIn == restoreFailed,
+            "Only a remembered account should show the signing-in state");
+    const auto* controller = onboarding->property("controller").value<QObject*>();
+    const auto failureMessage = QCoreApplication::translate("OnboardingController", "Automatic sign-in failed. Sign in to continue.");
+    require(controller && controller->property("message").toString() == (restoreFailed ? failureMessage : QString{}),
+            "Only a failed restore should have an automatic sign-in error");
+    const auto* errorLabel = findVisualItem(onboarding->contentItem(), [&failureMessage](auto* item) {
+        return item->isVisible() && item->property("text").toString() == failureMessage;
+    });
+    require((errorLabel != nullptr) == restoreFailed, "Only a failed restore should display the error in the form");
+    require(!hasUserDatabase(kProfileA) && !hasUserDatabase(kProfileB),
+            "Startup fallback must leave the user databases unopened");
+
+    testPassed = true;
+    require(onboarding->close(), "Could not close the manual sign-in window");
+}
+
 void runWhenApplicationStarts()
 {
     auto* app = QCoreApplication::instance();
@@ -568,7 +635,14 @@ void runWhenApplicationStarts()
     QTimer::singleShot(0, observer, [observer] {
         try
         {
-            runLogoutScenario(*observer);
+            if (scenario == Scenario::Logout)
+            {
+                runLogoutScenario(*observer);
+            }
+            else
+            {
+                runStartupFallback(*observer);
+            }
         }
         catch (const std::exception& error)
         {
@@ -606,12 +680,29 @@ int main(int argc, char* argv[])
             INSERT INTO RememberedAccount VALUES ('last', '%1', 1);
         )").arg(kProfileA, kProfileB, kUnnamedProfile, kSharedDisplayName).toUtf8());
 
+        const auto mode = qgetenv("TT_ONBOARDING_TEST_SCENARIO");
+        if (mode == "no-remembered-account")
+        {
+            scenario = Scenario::NoRememberedAccount;
+            executeOnSharedDatabase("DELETE FROM RememberedAccount");
+        }
+        else if (mode == "restore-failure")
+        {
+            scenario = Scenario::RestoreFailure;
+            executeOnSharedDatabase("UPDATE LocalProfile SET AutoLoginAllowed = 0"
+                                    " WHERE UserId = (SELECT UserId FROM RememberedAccount WHERE Slot = 'last')");
+        }
+        else
+        {
+            require(mode.isEmpty(), "Unknown Onboarding test scenario");
+        }
+
         // Watch the production SQLite connection, including work that drains during application shutdown.
         const auto installTrace = reinterpret_cast<void (*)()>(installRememberedAccountReadTrace);
         require(sqlite3_auto_extension(installTrace) == SQLITE_OK, "Could not observe remembered account reads");
         const int result = Main{}.runMain(argc, argv);
         sqlite3_cancel_auto_extension(installTrace);
-        require(testPassed && result == 0, "The production app did not finish the logout scenario");
+        require(testPassed && result == 0, "The production app did not finish the Onboarding scenario");
         require(rememberedAccountReads.load() == 1, "Reopening Onboarding ran another automatic sign-in query");
         qInfo("Only the initial Onboarding setup queried the remembered account");
         return 0;

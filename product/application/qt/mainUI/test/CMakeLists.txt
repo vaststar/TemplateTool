@@ -12,7 +12,14 @@ target_link_libraries(LogoutOffscreenTest PRIVATE
 )
 set_target_properties(LogoutOffscreenTest PROPERTIES FOLDER main/test)
 add_test(NAME UI.LogoutOffscreen COMMAND LogoutOffscreenTest)
-set_tests_properties(UI.LogoutOffscreen PROPERTIES TIMEOUT 60)
+add_test(NAME UI.OnboardingNoRememberedAccountOffscreen COMMAND LogoutOffscreenTest)
+add_test(NAME UI.OnboardingRestoreFailureOffscreen COMMAND LogoutOffscreenTest)
+set_tests_properties(UI.LogoutOffscreen UI.OnboardingNoRememberedAccountOffscreen
+    UI.OnboardingRestoreFailureOffscreen PROPERTIES TIMEOUT 60)
+set_tests_properties(UI.OnboardingNoRememberedAccountOffscreen PROPERTIES
+    ENVIRONMENT "TT_ONBOARDING_TEST_SCENARIO=no-remembered-account")
+set_tests_properties(UI.OnboardingRestoreFailureOffscreen PROPERTIES
+    ENVIRONMENT "TT_ONBOARDING_TEST_SCENARIO=restore-failure")
 
 if(APPLE)
     find_package(Qt6 6.12 REQUIRED COMPONENTS Network)
