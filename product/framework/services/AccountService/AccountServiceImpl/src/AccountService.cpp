@@ -103,6 +103,12 @@ std::optional<std::string> AccountService::createProfile(const std::optional<std
     return mDataPrivate->mAccountManager->createProfile(displayName);
 }
 
+void AccountService::updateCurrentDisplayName(
+    const std::optional<std::string>& displayName, const std::string& requestId)
+{
+    mDataPrivate->mAccountManager->updateCurrentDisplayName(displayName, requestId);
+}
+
 void AccountService::tryAutoLogin()
 {
     mDataPrivate->mAccountManager->tryAutoLogin();
@@ -121,6 +127,11 @@ void AccountService::onUserSessionReady(const UserSession& session)
 void AccountService::onUserSessionEnded(const UserSession& session)
 {
     fireNotification(&IAccountServiceCallback::onUserSessionEnded, session);
+}
+
+void AccountService::onDisplayNameUpdateFinished(const std::string& requestId, bool updated)
+{
+    fireNotification(&IAccountServiceCallback::onDisplayNameUpdateFinished, requestId, updated);
 }
 
 void AccountService::onLoginFinished(const std::string& requestId, LoginResult result)

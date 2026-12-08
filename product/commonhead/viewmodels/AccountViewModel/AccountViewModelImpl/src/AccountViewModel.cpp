@@ -127,6 +127,20 @@ std::optional<std::string> AccountViewModel::createProfile(const std::optional<s
     return std::nullopt;
 }
 
+void AccountViewModel::updateCurrentDisplayName(
+    const std::optional<std::string>& displayName, const std::string& requestId)
+{
+    const auto service = lockService();
+    if (!service)
+    {
+        fireNotification(&IAccountViewModelCallback::onDisplayNameUpdateFinished, requestId, false);
+        return;
+    }
+
+    service->registerCallback(shared_from_this());
+    service->updateCurrentDisplayName(displayName, requestId);
+}
+
 void AccountViewModel::tryAutoLogin()
 {
     const auto service = lockService();
@@ -188,6 +202,11 @@ std::optional<std::string> AccountViewModel::currentAccount() const
         }
     }
     return std::nullopt;
+}
+
+void AccountViewModel::onDisplayNameUpdateFinished(const std::string& requestId, bool updated)
+{
+    fireNotification(&IAccountViewModelCallback::onDisplayNameUpdateFinished, requestId, updated);
 }
 
 void AccountViewModel::onAutoLoginEvent(ucf::service::AutoLoginEvent event)

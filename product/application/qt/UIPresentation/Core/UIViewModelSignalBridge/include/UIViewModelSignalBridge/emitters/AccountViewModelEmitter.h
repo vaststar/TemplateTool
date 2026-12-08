@@ -35,10 +35,16 @@ public:
         emit signals_onLoginFinished(QString::fromStdString(requestId), result);
     }
 
+    void onDisplayNameUpdateFinished(const std::string& requestId, bool updated) override
+    {
+        emit signals_onDisplayNameUpdateFinished(QString::fromStdString(requestId), updated);
+    }
+
 signals:
     void signals_onAccountChanged();
     void signals_onAutoLoginEvent(commonHead::viewModels::AccountAutoLoginEvent event);
     void signals_onLoginFinished(const QString& requestId, commonHead::viewModels::AccountLoginResult result);
+    void signals_onDisplayNameUpdateFinished(const QString& requestId, bool updated);
 };
 
 } // namespace UIViewModelSignalBridge

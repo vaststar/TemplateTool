@@ -88,6 +88,10 @@ public:
     std::vector<AccountInfo> listAccounts() const override { return {}; }
     std::optional<AccountInfo> getAccount(const std::string&) const override { return std::nullopt; }
     std::optional<std::string> createProfile(const std::optional<std::string>&) override { return std::nullopt; }
+    void updateCurrentDisplayName(const std::optional<std::string>&, const std::string& requestId) override
+    {
+        fireNotification(&IAccountServiceCallback::onDisplayNameUpdateFinished, requestId, false);
+    }
     void tryAutoLogin() override
     {
         fireNotification(&IAccountServiceCallback::onAutoLoginEvent,

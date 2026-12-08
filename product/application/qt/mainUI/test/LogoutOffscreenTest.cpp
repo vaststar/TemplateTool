@@ -31,6 +31,7 @@ const auto kProfileA = QStringLiteral("11111111-1111-4111-8111-111111111111");
 const auto kProfileB = QStringLiteral("22222222-2222-4222-8222-222222222222");
 const auto kUnnamedProfile = QStringLiteral("33333333-3333-4333-8333-333333333333");
 const auto kSharedDisplayName = QStringLiteral("Shared display name");
+const auto kProfileBDisplayName = QStringLiteral("Profile <b>B</b>");
 std::atomic<int> rememberedAccountReads{0};
 bool testPassed = false;
 
@@ -126,13 +127,139 @@ void click(QQuickItem* item)
     QTest::mouseClick(item->window(), Qt::LeftButton, {}, pos.toPoint());
 }
 
-void clickSignOut(QQuickWindow* main)
+void verifyProfilePickerText(QQuickItem* picker, const QString& name)
+{
+    const auto findLabel = [&name](QQuickItem* root) {
+        return root ? findVisualItem(root, [&name](auto* item) {
+            return item->isVisible() && item->property("text").toString() == name;
+        }) : nullptr;
+    };
+    const auto isPlainText = [&name](const QQuickItem* label) {
+        bool hasTextFormat = false;
+        return label && label->property("text").toString() == name
+            && label->property("textFormat").toInt(&hasTextFormat) == Qt::PlainText && hasTextFormat;
+    };
+    const auto hasPlainTextToolTip = [&isPlainText](const QQuickItem* label) {
+        return std::ranges::any_of(label->children(), [&isPlainText](const QObject* child) {
+            return isPlainText(child->property("contentItem").value<QQuickItem*>());
+        });
+    };
+
+    auto* selectedContent = picker->property("contentItem").value<QQuickItem*>();
+    const auto* selectedLabel = findLabel(selectedContent);
+    require(isPlainText(selectedLabel), "The selected profile label must render the literal name as plain text");
+    require(hasPlainTextToolTip(selectedLabel), "The selected profile tooltip must render the literal name as plain text");
+
+    auto* popup = picker->property("popup").value<QObject*>();
+    require(popup && QMetaObject::invokeMethod(popup, "open"), "Could not open the local profile picker");
+    QQuickItem* delegateLabel = nullptr;
+    require(QTest::qWaitFor([&] {
+        delegateLabel = findLabel(popup->property("contentItem").value<QQuickItem*>());
+        return delegateLabel != nullptr;
+    }, 5'000) && isPlainText(delegateLabel), "The profile menu delegate must render the literal name as plain text");
+    require(hasPlainTextToolTip(delegateLabel), "The profile menu tooltip must render the literal name as plain text");
+    require(QMetaObject::invokeMethod(popup, "close")
+                && QTest::qWaitFor([popup] { return !popup->property("visible").toBool(); }, 5'000),
+            "Could not close the local profile picker");
+}
+
+QQuickItem* openAccountMenu(QQuickWindow* main, const QString& expectedName)
 {
     click(namedItem(main, QStringLiteral("accountAvatarButton")));
     auto* action = namedItem(main, QStringLiteral("signOutAction"));
     require(action && QTest::qWaitFor([action] { return action->isVisible() && action->width() > 0; }, 5'000),
             "The avatar did not show the sign-out action");
-    click(action);
+    const auto* displayName = namedItem(main, QStringLiteral("accountMenuDisplayName"));
+    require(displayName && displayName->isVisible() && displayName->property("text").toString() == expectedName,
+            "The avatar menu must display the current account");
+    bool hasTextFormat = false;
+    const int textFormat = displayName->property("textFormat").toInt(&hasTextFormat);
+    require(hasTextFormat && textFormat == Qt::PlainText, "The avatar menu must render account names as plain text");
+    return action;
+}
+
+void clickSignOut(QQuickWindow* main, const QString& expectedName)
+{
+    click(openAccountMenu(main, expectedName));
+}
+
+void verifyDisplayNameEditing(QQuickWindow* main)
+{
+    const auto clickAction = [](QQuickWindow* window, const QString& name) {
+        QPointer action(namedItem(window, name));
+        require(action && QTest::qWaitFor([action] {
+            return action && action->isVisible() && action->isEnabled() && action->width() > 0 && action->height() > 0;
+        }, 5'000), "The account editor action is unavailable");
+        click(action);
+    };
+    const auto openEditor = [&](const QString& name) {
+        openAccountMenu(main, name);
+        clickAction(main, QStringLiteral("editAccountDisplayNameAction"));
+        QPointer<QQuickWindow> editor;
+        require(QTest::qWaitFor([&] {
+            editor = main->findChild<QQuickWindow*>(QStringLiteral("accountDisplayNameEditor"));
+            return editor && editor->isVisible();
+        }, 5'000), "The account display name editor did not open as a window");
+        require(editor->QObject::parent() == main && editor->transientParent() == main
+                    && editor->modality() == Qt::WindowModal,
+                "The editor must be window-modal to its owning main window");
+        return editor;
+    };
+    const auto editorClosed = [main](const QPointer<QQuickWindow>& editor) {
+        return QTest::qWaitFor([&] { return editor.isNull(); }, 5'000)
+            && visibleWindow(u"MainWindow") == main;
+    };
+    const auto save = [&clickAction](QQuickWindow* editor) {
+        clickAction(editor, QStringLiteral("saveAccountDisplayNameButton"));
+    };
+
+    auto editor = openEditor(kProfileBDisplayName);
+    QPointer field(namedItem(editor, QStringLiteral("accountDisplayNameField")));
+    require(field && field->property("text").toString() == kProfileBDisplayName
+                && field->setProperty("text", QStringLiteral("Discard this change")),
+            "The editor must start with B's saved display name");
+    clickAction(editor, QStringLiteral("cancelAccountDisplayNameButton"));
+    require(editorClosed(editor), "Cancelling must close only the editor");
+
+    editor = openEditor(kProfileBDisplayName);
+    field = namedItem(editor, QStringLiteral("accountDisplayNameField"));
+    require(field && field->property("text").toString() == kProfileBDisplayName,
+            "Cancelling must preserve B's saved display name");
+    const auto newName = QStringLiteral("New display name for B");
+    require(field->setProperty("text", newName), "Cannot enter a new display name");
+
+    executeOnSharedDatabase(R"(
+        CREATE TRIGGER RejectDisplayNameChange BEFORE UPDATE OF DisplayName ON LocalProfile
+        BEGIN
+            SELECT RAISE(ABORT, 'Injected display name update failure');
+        END;
+    )");
+    save(editor);
+    require(editor && editor->isVisible(), "The editor closed before showing the save failure");
+    QPointer error(namedItem(editor, QStringLiteral("accountDisplayNameSaveError")));
+    require(error && QTest::qWaitFor([error] {
+        return error && error->isVisible() && !error->property("text").toString().isEmpty();
+    }, 5'000), "The SQLite display name update failure must be shown in the editor");
+    const auto* label = namedItem(main, QStringLiteral("accountMenuDisplayName"));
+    require(editor && editor->isVisible() && field && field->property("text").toString() == newName
+                && label && label->property("text").toString() == kProfileBDisplayName
+                && visibleWindow(u"MainWindow") == main,
+            "A failed display name update must retain the input and the previous account label");
+
+    executeOnSharedDatabase("DROP TRIGGER RejectDisplayNameChange");
+    save(editor);
+    require(editorClosed(editor), "Retrying the display name update must close only the editor");
+
+    editor = openEditor(newName);
+    field = namedItem(editor, QStringLiteral("accountDisplayNameField"));
+    require(field && field->property("text").toString() == newName
+                && field->setProperty("text", QStringLiteral("   ")),
+            "Could not clear B's updated display name");
+    save(editor);
+    require(editorClosed(editor), "Clearing the display name must close only the editor");
+    openAccountMenu(main, QCoreApplication::translate("MainWindowTitleBar", "Local account"));
+    QTest::keyClick(main, Qt::Key_Escape);
+    qInfo("Display name editing preserved the failed input, retried, and cleared the name");
 }
 
 class OnboardingShowObserver final : public QObject
@@ -261,7 +388,7 @@ void runLogoutScenario(OnboardingShowObserver& onboardingOrder)
         CREATE TRIGGER RejectLogout BEFORE DELETE ON RememberedAccount
         BEGIN SELECT RAISE(ABORT, 'test logout failure'); END;
     )");
-    clickSignOut(mainA);
+    clickSignOut(mainA, kSharedDisplayName);
     require(mainA && mainA->isVisible(), "Failed logout navigated away from A");
     auto* error = mainA->findChild<QObject*>(QStringLiteral("signOutError"));
     require(error && QTest::qWaitFor([error] { return error->property("visible").toBool(); }, 5'000),
@@ -275,7 +402,7 @@ void runLogoutScenario(OnboardingShowObserver& onboardingOrder)
     executeOnSharedDatabase("DROP TRIGGER RejectLogout");
     qInfo("SQLite logout failure kept A's main window and preview open");
 
-    clickSignOut(mainA);
+    clickSignOut(mainA, kSharedDisplayName);
     require(QTest::qWaitFor([&] {
         return visibleWindow(u"OnboardingWindow") && mainA.isNull() && monitor.isNull() && preview.isNull();
     }, 5'000), "Successful retry did not close A's main window, monitor and preview");
@@ -311,6 +438,8 @@ void runLogoutScenario(OnboardingShowObserver& onboardingOrder)
     require(picker->property("currentText").toString() == kSharedDisplayName
                 && picker->property("currentValue").toString() == kProfileB,
             "B must share A's display name but keep its own UUID");
+    executeOnSharedDatabase(QStringLiteral("UPDATE LocalProfile SET DisplayName = '%1' WHERE UserId = '%2'")
+        .arg(kProfileBDisplayName, kProfileB).toUtf8());
     auto* remember = namedItem(onboarding, QStringLiteral("rememberLocalProfileCheckBox"));
     require(remember && !remember->property("checked").toBool(), "Remember must start unchecked");
     click(remember);
@@ -329,7 +458,7 @@ void runLogoutScenario(OnboardingShowObserver& onboardingOrder)
 
     QPointer mainB(visibleWindow(u"MainWindow"));
     onboardingOrder.watchLogout(mainB);
-    clickSignOut(mainB);
+    clickSignOut(mainB, kProfileBDisplayName);
     require(QTest::qWaitFor([&] { return mainB.isNull() && visibleWindow(u"OnboardingWindow"); }, 5'000)
                 && onboardingOrder.shown == 3 && onboardingOrder.reusedWindow && onboardingOrder.manualBeforeMainClose,
             "A second logout must re-show the same manual Onboarding");
@@ -414,9 +543,13 @@ void runLogoutScenario(OnboardingShowObserver& onboardingOrder)
                 && picker->setProperty("currentIndex", static_cast<int>(profileB - profiles.begin()))
                 && picker->property("currentValue").toString() == kProfileB,
             "Could not select B by UUID after profile creation");
+    verifyProfilePickerText(picker, kProfileBDisplayName);
+    require(picker->property("currentValue").toString() == kProfileB,
+            "Inspecting the profile labels must preserve B's selection");
     click(namedItem(onboarding, QStringLiteral("localLoginButton")));
     require(QTest::qWaitFor([] { return visibleWindow(u"MainWindow") && !visibleWindow(u"OnboardingWindow"); }, 5'000),
             "B could not sign in again after the second logout");
+    verifyDisplayNameEditing(visibleWindow(u"MainWindow"));
     qInfo("A second logout reused Onboarding and reset the form");
 
     testPassed = true;

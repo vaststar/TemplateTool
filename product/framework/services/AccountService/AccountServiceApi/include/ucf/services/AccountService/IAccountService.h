@@ -21,6 +21,10 @@ public:
     [[nodiscard]] virtual std::optional<AccountInfo> getAccount(const std::string& userId) const = 0;
     [[nodiscard]] virtual std::optional<std::string> createProfile(
         const std::optional<std::string>& displayName = std::nullopt) = 0;
+    // Saves the current account's display name. An empty name clears it.
+    // Subscribe to onDisplayNameUpdateFinished before calling.
+    virtual void updateCurrentDisplayName(const std::optional<std::string>& displayName,
+                                          const std::string& requestId) = 0;
     // Subscribe before calling after shared storage is ready. A request made
     // during an active attempt shares its events through terminal publication.
     // A candidate produces Started before the terminal event. A request

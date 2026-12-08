@@ -117,6 +117,10 @@ public:
     std::vector<ucf::service::AccountInfo> listAccounts() const override { return {}; }
     std::optional<ucf::service::AccountInfo> getAccount(const std::string&) const override { return std::nullopt; }
     std::optional<std::string> createProfile(const std::optional<std::string>&) override { return std::nullopt; }
+    void updateCurrentDisplayName(const std::optional<std::string>&, const std::string& requestId) override
+    {
+        fireNotification(&ucf::service::IAccountServiceCallback::onDisplayNameUpdateFinished, requestId, false);
+    }
     std::optional<ucf::service::UserSession> currentSession() const override { return mSession; }
 
     void tryAutoLogin() override

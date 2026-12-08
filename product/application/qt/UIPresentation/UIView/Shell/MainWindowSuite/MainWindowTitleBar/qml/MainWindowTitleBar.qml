@@ -148,6 +148,24 @@ Rectangle
         id: accountMenu
         parent: avatarButton
 
+        UTText {
+            objectName: "accountMenuDisplayName"
+            text: root.controller.accountDisplayName || qsTr("Local account")
+            textFormat: Text.PlainText
+            leftPadding: 8
+            rightPadding: 8
+            topPadding: 6
+            bottomPadding: 6
+            maximumLineCount: 1
+            elide: Text.ElideRight
+        }
+
+        UTMenuItem {
+            objectName: "editAccountDisplayNameAction"
+            text: qsTr("Edit display name")
+            onTriggered: root.controller.showDisplayNameEditor(root.appWindow)
+        }
+
         UTMenuItem {
             objectName: "signOutAction"
             text: qsTr("Sign out")

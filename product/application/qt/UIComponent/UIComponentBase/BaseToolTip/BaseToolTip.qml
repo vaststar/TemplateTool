@@ -9,6 +9,7 @@ ToolTip {
     property color borderColor: palette.mid
     property real borderWidth: 1
     property int borderRadius: 4
+    property int textFormat: Text.AutoText
 
     // Capture the cursor position when shown, then keep the tooltip still.
     property real cursorX: 0
@@ -31,6 +32,7 @@ ToolTip {
 
     contentItem: Text {
         text: control.text
+        textFormat: control.textFormat
         font: control.font
         color: control.textColor
         elide: Text.ElideRight

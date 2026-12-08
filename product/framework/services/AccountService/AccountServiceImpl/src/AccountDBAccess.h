@@ -25,6 +25,8 @@ public:
     [[nodiscard]] std::vector<AccountInfo> listAccounts() const;
     [[nodiscard]] std::optional<AccountInfo> getAccount(const std::string& userId) const;
     [[nodiscard]] bool insertProfile(const std::string& userId, const std::optional<std::string>& displayName) const;
+    [[nodiscard]] bool updateDisplayName(const std::string& userId,
+                                         const std::optional<std::string>& displayName) const;
     [[nodiscard]] std::optional<bool> loadLocalProfileRestorePermission(const std::string& userId) const;
     [[nodiscard]] bool saveRememberedAccount(const std::string& userId, bool remember) const;
 

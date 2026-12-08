@@ -209,6 +209,20 @@ std::optional<std::string> AccountManager::createProfile(const std::optional<std
     return mAccountModel->createProfile(displayName);
 }
 
+void AccountManager::updateCurrentDisplayName(
+    const std::optional<std::string>& displayName, const std::string& requestId)
+{
+    auto guard = tryBeginSessionOperation();
+    const auto session = guard ? currentSession() : std::nullopt;
+    const bool updated = session && mAccountModel->updateDisplayName(session->userId, displayName);
+
+    guard.release();
+    if (const auto sink = notificationSink())
+    {
+        sink->onDisplayNameUpdateFinished(requestId, updated);
+    }
+}
+
 void AccountManager::login(const std::string& userId, bool remember, const std::string& requestId)
 {
     std::shared_ptr<IAccountNotificationSink> sink;

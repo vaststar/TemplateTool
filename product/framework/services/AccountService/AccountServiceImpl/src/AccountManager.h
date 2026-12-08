@@ -28,6 +28,8 @@ public:
 
     void bindSharedDatabase(const std::string& dbId);
     void setNotificationSink(std::weak_ptr<IAccountNotificationSink> sink);
+    void updateCurrentDisplayName(const std::optional<std::string>& displayName,
+                                  const std::string& requestId);
     void tryAutoLogin();
     void stopLoginWorker();
     [[nodiscard]] std::vector<AccountInfo> listAccounts() const;

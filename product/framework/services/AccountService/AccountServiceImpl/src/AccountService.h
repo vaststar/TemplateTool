@@ -31,6 +31,8 @@ public:
     [[nodiscard]] std::vector<AccountInfo> listAccounts() const override;
     [[nodiscard]] std::optional<AccountInfo> getAccount(const std::string& userId) const override;
     [[nodiscard]] std::optional<std::string> createProfile(const std::optional<std::string>& displayName) override;
+    void updateCurrentDisplayName(const std::optional<std::string>& displayName,
+                                  const std::string& requestId) override;
     void tryAutoLogin() override;
     void login(const std::string& userId, bool remember, const std::string& requestId) override;
     [[nodiscard]] LogoutResult logout() override;
@@ -41,6 +43,7 @@ private:
     void deinitService() override;
     void onCoreFrameworkExit() override;
     void onAutoLoginEvent(AutoLoginEvent event) override;
+    void onDisplayNameUpdateFinished(const std::string& requestId, bool updated) override;
     void onLoginFinished(const std::string& requestId, LoginResult result) override;
     void onUserSessionReady(const UserSession& session) override;
     void onUserSessionEnded(const UserSession& session) override;

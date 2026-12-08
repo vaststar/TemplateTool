@@ -90,6 +90,17 @@ private:
     bool mDatabaseStateCorrect = true;
 };
 
+struct DisplayNameUpdateObserver final : IAccountServiceCallback
+{
+    void onUserSessionReady(const UserSession&) override {}
+    void onDisplayNameUpdateFinished(const std::string& requestId, bool updated) override
+    {
+        results.emplace_back(requestId, updated);
+    }
+
+    std::vector<std::pair<std::string, bool>> results;
+};
+
 struct LogoutDuringNotification final : IAccountServiceCallback
 {
     explicit LogoutDuringNotification(IAccountService& account) : account(account) {}
@@ -440,6 +451,65 @@ TEST_CASE("AccountService preserves legacy accounts and reads profile details ac
     const auto restored = restarted.account->currentSession();
     REQUIRE(restored);
     CHECK(restored->userId == legacy.userId);
+}
+
+TEST_CASE("AccountService renames only the current profile and persists the name across a SQLite restart",
+          "[AccountService][Integration][Restart][Profiles]")
+{
+    const TemporaryDirectory directory;
+    const ScopedStorageRoot storageRoot{directory.path};
+    const std::string originalName{"Profile A"};
+    const std::string otherName{"Profile B"};
+    const std::string updatedName{"A's updated name"};
+    std::optional<AccountInfo> updatedProfile;
+    std::optional<AccountInfo> otherProfile;
+    {
+        const AccountRuntime first;
+        first.clientInfo->initializeAppClient();
+        REQUIRE(first.clientInfo->isClientInfoReady());
+        const auto userA = first.account->createProfile(originalName);
+        const auto userB = first.account->createProfile(otherName);
+        REQUIRE(userA);
+        REQUIRE(userB);
+        REQUIRE(*userA != *userB);
+        updatedProfile = AccountInfo{*userA, updatedName, std::nullopt, std::nullopt};
+        otherProfile = AccountInfo{*userB, otherName, std::nullopt, std::nullopt};
+
+        const auto observer = std::make_shared<DisplayNameUpdateObserver>();
+        first.account->registerCallback(observer);
+        first.account->updateCurrentDisplayName(updatedName, "signed-out");
+        const AccountInfo originalProfile{*userA, originalName, std::nullopt, std::nullopt};
+        CHECK(first.account->getAccount(*userA) == originalProfile);
+        CHECK(first.account->getAccount(*userB) == otherProfile);
+
+        REQUIRE(loginAndWait(*first.account, *userA, true) == LoginResult::SignedIn);
+        first.account->updateCurrentDisplayName(updatedName, "rename-a");
+        const std::vector<std::pair<std::string, bool>> expected{{"signed-out", false}, {"rename-a", true}};
+        CHECK(observer->results == expected);
+        CHECK(first.account->getAccount(*userA) == updatedProfile);
+        CHECK(first.account->getAccount(*userB) == otherProfile);
+        CHECK(first.observer->sessions().size() == 1);
+        CHECK(first.observer->endedSessions().empty());
+    }
+
+    const AccountRuntime restarted;
+    restarted.clientInfo->initializeAppClient();
+    REQUIRE(restarted.clientInfo->isClientInfoReady());
+    CHECK(restarted.account->getAccount(updatedProfile->userId) == updatedProfile);
+    CHECK(restarted.account->getAccount(otherProfile->userId) == otherProfile);
+    checkAutoLoginEvents(*restarted.account, {AutoLoginEvent::Started, AutoLoginEvent::SignedIn});
+    const auto current = restarted.account->currentSession();
+    REQUIRE(current);
+    REQUIRE(current->userId == updatedProfile->userId);
+
+    const auto observer = std::make_shared<DisplayNameUpdateObserver>();
+    restarted.account->registerCallback(observer);
+    restarted.account->updateCurrentDisplayName(std::string{}, "clear-a");
+    const std::vector<std::pair<std::string, bool>> expected{{"clear-a", true}};
+    CHECK(observer->results == expected);
+    updatedProfile->displayName.reset();
+    CHECK(restarted.account->getAccount(updatedProfile->userId) == updatedProfile);
+    CHECK(restarted.account->getAccount(otherProfile->userId) == otherProfile);
 }
 
 TEST_CASE("AccountService returns empty results for a missing profile or SQLite query failure",

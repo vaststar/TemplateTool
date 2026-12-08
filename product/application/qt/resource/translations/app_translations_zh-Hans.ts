@@ -35,6 +35,34 @@
     </message>
 </context>
 <context>
+    <name>AccountDisplayNameDialog</name>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Account/qml/AccountDisplayNameDialog.qml" line="13"/>
+        <source>Edit display name</source>
+        <translation>编辑显示名</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Account/qml/AccountDisplayNameDialog.qml" line="52"/>
+        <source>Display name (optional)</source>
+        <translation>显示名（可选）</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Account/qml/AccountDisplayNameDialog.qml" line="62"/>
+        <source>Could not save the display name. Try again.</source>
+        <translation>无法保存显示名。请重试。</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Account/qml/AccountDisplayNameDialog.qml" line="73"/>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Account/qml/AccountDisplayNameDialog.qml" line="81"/>
+        <source>Save</source>
+        <translation>保存</translation>
+    </message>
+</context>
+<context>
     <name>AppUpgradeController</name>
     <message>
         <location filename="../../UIPresentation/UIView/Features/AppUpgrade/src/AppUpgradeController.cpp" line="79"/>
@@ -761,9 +789,20 @@ Close this terminal to cancel.</source>
         <translation>用户头像</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindowTitleBar/qml/MainWindowTitleBar.qml" line="153"/>
+        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindowTitleBar/qml/MainWindowTitleBar.qml" line="171"/>
         <source>Sign out</source>
         <translation>退出登录</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindowTitleBar/qml/MainWindowTitleBar.qml" line="153"/>
+        <location filename="../../mainUI/test/LogoutOffscreenTest.cpp" line="260"/>
+        <source>Local account</source>
+        <translation>本地账号</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindowTitleBar/qml/MainWindowTitleBar.qml" line="165"/>
+        <source>Edit display name</source>
+        <translation>编辑显示名</translation>
     </message>
 </context>
 <context>
@@ -1810,7 +1849,7 @@ Double-click a rule to view details.</source>
     <name>OnboardingView</name>
     <message>
         <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="14"/>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="151"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="152"/>
         <source>Sign in</source>
         <translation>登录</translation>
     </message>
@@ -1835,23 +1874,23 @@ Double-click a rule to view details.</source>
         <translation>请先新建本地档案。</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="90"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="91"/>
         <source>Remember this profile</source>
         <translation>记住账号</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="119"/>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="143"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="120"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="144"/>
         <source>Create profile</source>
         <translation>新建档案</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="101"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="102"/>
         <source>Display name (optional)</source>
         <translation>显示名（可选）</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="132"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="133"/>
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
@@ -2220,7 +2259,7 @@ Double-click a rule to view details.</source>
         <translation>我的底部栏</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindowTitleBar/src/MainWindowTitleBarController.cpp" line="27"/>
+        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindowTitleBar/src/MainWindowTitleBarController.cpp" line="138"/>
         <source>oo window title bar</source>
         <translation>我的软件</translation>
     </message>

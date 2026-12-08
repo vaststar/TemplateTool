@@ -47,6 +47,12 @@ public:
         return kProfileId;
     }
 
+    void updateCurrentDisplayName(const std::optional<std::string>& displayName, const std::string& requestId) override
+    {
+        lastDisplayName = displayName;
+        fireNotification(&IAccountServiceCallback::onDisplayNameUpdateFinished, requestId, mSession.has_value());
+    }
+
     void tryAutoLogin() override
     {
         for (const auto event : autoLoginEvents)
@@ -148,7 +154,13 @@ public:
         loginResults.emplace_back(requestId, result);
     }
 
+    void onDisplayNameUpdateFinished(const std::string& requestId, bool updated) override
+    {
+        displayNameResults.emplace_back(requestId, updated);
+    }
+
     std::vector<std::optional<std::string>> accounts;
+    std::vector<std::pair<std::string, bool>> displayNameResults;
     std::vector<AccountAutoLoginEvent> autoLoginEvents;
     std::vector<std::pair<std::string, AccountLoginResult>> loginResults;
 
@@ -281,6 +293,26 @@ TEST_CASE_METHOD(AccountViewModelFixture, "AccountViewModel forwards account lis
 
     account->accountInfos.clear();
     CHECK(viewModel->listAccounts().empty());
+}
+
+TEST_CASE_METHOD(AccountViewModelFixture, "AccountViewModel forwards display name updates and their request IDs",
+                 "[AccountViewModel]")
+{
+    const auto viewModel = createViewModel();
+    const auto observer = std::make_shared<AccountObserver>(*viewModel);
+    viewModel->registerCallback(observer);
+    viewModel->initViewModel();
+
+    viewModel->updateCurrentDisplayName(std::nullopt, "rejected");
+    CHECK_FALSE(account->lastDisplayName);
+
+    account->login(kProfileId, false, kLoginRequestId);
+    account->finishLogin();
+    const std::optional<std::string> displayName{"Updated profile"};
+    viewModel->updateCurrentDisplayName(displayName, "accepted");
+    CHECK(account->lastDisplayName == displayName);
+    const std::vector<std::pair<std::string, bool>> expected{{"rejected", false}, {"accepted", true}};
+    CHECK(observer->displayNameResults == expected);
 }
 
 TEST_CASE_METHOD(AccountViewModelFixture, "AccountViewModel forwards auto-login events in order",

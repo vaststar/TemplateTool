@@ -81,6 +81,7 @@ UTDialog {
             enabled: !root.creatingProfile
             model: root.controller.profiles
             textRole: "label"
+            textFormat: Text.PlainText
             valueRole: "userId"
         }
 

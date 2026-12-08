@@ -1,2 +1,3 @@
+add_subdirectory(Account)
 add_subdirectory(MainWindowSuite)
 add_subdirectory(Onboarding)

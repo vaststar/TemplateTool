@@ -41,6 +41,12 @@ std::optional<std::string> AccountModel::createProfile(const std::optional<std::
     return userId;
 }
 
+bool AccountModel::updateDisplayName(
+    const std::string& userId, const std::optional<std::string>& displayName) const
+{
+    return mAccountDBAccess->updateDisplayName(userId, displayName);
+}
+
 bool AccountModel::loadAutoLoginUserId(std::optional<std::string>& candidate) const
 {
     return mAccountDBAccess->loadAutoLoginUserId(candidate);

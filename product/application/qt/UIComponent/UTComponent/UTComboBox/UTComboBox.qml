@@ -9,6 +9,7 @@ BaseComboBox {
     id: control
 
     property var fontEnum: UIFontToken.Combobox_Text
+    property int textFormat: Text.AutoText
     popupMaximumHeight: 320
     font: UTComponentUtil.getUIFont(control.fontEnum)
     readonly property int _colorState: control.enabled ? UIColorState.Normal : UIColorState.Disabled
@@ -50,6 +51,7 @@ BaseComboBox {
             leftPadding: control.iconRole !== "" ? 0 : 12
             rightPadding: control.indicator.width + control.spacing
             text: control.displayText
+            textFormat: control.textFormat
             fontEnum: control.fontEnum
             color: control.textColor
             verticalAlignment: Text.AlignVCenter
@@ -62,6 +64,7 @@ BaseComboBox {
             UTToolTip {
                 parent: contentText
                 text: control.displayText
+                textFormat: control.textFormat
                 visible: contentText.truncated && contentHoverHandler.hovered
                 delay: 500
                 cursorX: contentHoverHandler.point.position.x
@@ -121,6 +124,7 @@ BaseComboBox {
                 Layout.alignment: Qt.AlignVCenter
                 leftPadding: control.iconRole !== "" ? 0 : 12
                 text: control.textAt(delegateItem.index)
+                textFormat: control.textFormat
                 fontEnum: control.fontEnum
                 color: delegateItem.isSelected
                        ? UTComponentUtil.getPlainUIColor(UIColorToken.Combobox_Text, UIColorState.Selected)
@@ -135,6 +139,7 @@ BaseComboBox {
                 UTToolTip {
                     parent: delegateText
                     text: delegateText.text
+                    textFormat: control.textFormat
                     visible: delegateText.truncated && delegateHoverHandler.hovered
                     delay: 500
                     cursorX: delegateHoverHandler.point.position.x

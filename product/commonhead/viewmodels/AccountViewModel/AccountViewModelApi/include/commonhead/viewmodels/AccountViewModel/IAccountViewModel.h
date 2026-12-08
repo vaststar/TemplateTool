@@ -54,6 +54,8 @@ public:
     // Query currentAccount() for the new state. Delivered on the service callback thread.
     virtual void onAccountChanged() = 0;
 
+    virtual void onDisplayNameUpdateFinished(const std::string& /*requestId*/, bool /*updated*/) {}
+
     // May arrive on a worker or inline with tryAutoLogin().
     virtual void onAutoLoginEvent(AccountAutoLoginEvent /*event*/) {}
 
@@ -74,6 +76,8 @@ public:
     [[nodiscard]] virtual std::optional<AccountInfo> getAccount(const std::string& userId) const = 0;
     [[nodiscard]] virtual std::optional<std::string> createProfile(
         const std::optional<std::string>& displayName = std::nullopt) = 0;
+    virtual void updateCurrentDisplayName(const std::optional<std::string>& displayName,
+                                          const std::string& requestId) = 0;
     // Register a callback before trying auto-login to receive its events.
     virtual void tryAutoLogin() = 0;
     // Register a callback before requesting sign-in. The result carries the caller's request ID.

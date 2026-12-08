@@ -151,6 +151,19 @@ bool AccountDBAccess::insertProfile(const std::string& userId, const std::option
         {Table::UserIdField, Table::DisplayNameField}, {{userId, name}});
 }
 
+bool AccountDBAccess::updateDisplayName(
+    const std::string& userId, const std::optional<std::string>& displayName) const
+{
+    using Table = db::schema::LocalProfileTable;
+    const auto sharedDbId = sharedDatabaseId();
+    const auto warehouse = sharedDbId.empty() ? nullptr : getDataWarehouseService();
+    const auto name = displayName && !displayName->empty()
+        ? model::DatabaseDataValue{*displayName} : model::DatabaseDataValue{};
+    return warehouse && warehouse->updateInDatabase(sharedDbId, Table::TableName,
+        {Table::DisplayNameField}, {name},
+        {{Table::UserIdField, userId, model::DBOperatorType::Equal}}) == 1;
+}
+
 std::optional<bool> AccountDBAccess::loadLocalProfileRestorePermission(const std::string& userId) const
 {
     const auto sharedDbId = sharedDatabaseId();
