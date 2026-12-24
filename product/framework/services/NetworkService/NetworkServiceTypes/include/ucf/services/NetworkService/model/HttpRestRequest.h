@@ -26,6 +26,14 @@ public:
     const NetworkHttpHeaders& getRequestHeaders() const;
     int getTimeout() const;
 
+    // When disabled, the REST callback receives the original redirect response.
+    void setFollowRedirects(bool followRedirects);
+    bool getFollowRedirects() const;
+
+    // An empty bundle selects the standard platform trust configuration.
+    void setCaBundlePem(std::string pem);
+    const std::string& getCaBundlePem() const;
+
     size_t getPayloadSize() const;
     const std::string& getPayloadJsonString() const;
 private:

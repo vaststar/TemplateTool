@@ -1,4 +1,7 @@
 #include <ucf/services/NetworkService/model/HttpRestRequest.h>
+
+#include <utility>
+
 #include <ucf/utilities/UUIDUtils/UUIDUtils.h>
 
 namespace ucf::service::network::http{
@@ -31,6 +34,12 @@ public:
 
     void setPayloadJsonString(const std::string& str){ mPayloadJson = str;}
     const std::string& getPayloadJsonString() const{ return mPayloadJson;}
+
+    void setFollowRedirects(bool followRedirects) { mFollowRedirects = followRedirects; }
+    bool getFollowRedirects() const { return mFollowRedirects; }
+
+    void setCaBundlePem(std::string pem) { mCaBundlePem = std::move(pem); }
+    const std::string& getCaBundlePem() const { return mCaBundlePem; }
 private:
     std::string mRequestId;
     HTTPMethod mMethod;
@@ -40,6 +49,8 @@ private:
     std::string mTrackingId;
 
     std::string mPayloadJson;
+    bool mFollowRedirects = true;
+    std::string mCaBundlePem;
 };
 
 HttpRestRequest::DataPrivate::DataPrivate()
@@ -108,6 +119,26 @@ const NetworkHttpHeaders& HttpRestRequest::getRequestHeaders() const
 int HttpRestRequest::getTimeout() const
 {
     return mDataPrivate->getTimeoutSecs();
+}
+
+void HttpRestRequest::setFollowRedirects(bool followRedirects)
+{
+    mDataPrivate->setFollowRedirects(followRedirects);
+}
+
+bool HttpRestRequest::getFollowRedirects() const
+{
+    return mDataPrivate->getFollowRedirects();
+}
+
+void HttpRestRequest::setCaBundlePem(std::string pem)
+{
+    mDataPrivate->setCaBundlePem(std::move(pem));
+}
+
+const std::string& HttpRestRequest::getCaBundlePem() const
+{
+    return mDataPrivate->getCaBundlePem();
 }
 
 size_t HttpRestRequest::getPayloadSize() const

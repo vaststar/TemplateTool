@@ -34,11 +34,13 @@ private:
     ucf::service::network::http::HttpRestResponseCallbackFunc mResponseCallBack;
     ucf::infrastructure::network::http::NetworkHttpResponse mHttpResponse;
     ucf::infrastructure::network::http::NetworkHttpRequest mHttpRequest;
+    const bool mFollowRedirects;
     int mRedirectCount;
 };
 
 NetworkHttpRestHandler::DataPrivate::DataPrivate(const ucf::service::network::http::HttpRestRequest& restRequest, const ucf::service::network::http::HttpRestResponseCallbackFunc& restResponseCallback)
     : mResponseCallBack(restResponseCallback)
+    , mFollowRedirects(restRequest.getFollowRedirects())
     , mRedirectCount(0)
 {
     convertRestRequestToHttpRequest(restRequest, mHttpRequest);
@@ -46,7 +48,7 @@ NetworkHttpRestHandler::DataPrivate::DataPrivate(const ucf::service::network::ht
 
 bool NetworkHttpRestHandler::DataPrivate::tryPrepareRedirectRequest()
 {
-    if (mHttpResponse.getErrorData().has_value() || mRedirectCount >= kMaxRedirectCount)
+    if (!mFollowRedirects || mHttpResponse.getErrorData().has_value() || mRedirectCount >= kMaxRedirectCount)
     {
         return false;
     }
@@ -75,6 +77,7 @@ void NetworkHttpRestHandler::DataPrivate::convertRestRequestToHttpRequest(const 
     httpRequest.setTrackingId(restRequest.getTrackingId());
     httpRequest.setRequestUri(restRequest.getRequestUri());
     httpRequest.setTimeout(restRequest.getTimeout());
+    httpRequest.setCaBundlePem(restRequest.getCaBundlePem());
     httpRequest.setPayloadString(restRequest.getPayloadJsonString());
 }
 

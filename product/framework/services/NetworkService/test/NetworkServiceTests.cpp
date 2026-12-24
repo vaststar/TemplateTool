@@ -13,6 +13,7 @@
 #include <ucf/services/NetworkService/model/HttpDownloadToFileResponse.h>
 #include <ucf/services/NetworkService/model/HttpDownloadToMemoryRequest.h>
 #include <ucf/services/NetworkService/model/HttpRestRequest.h>
+#include <ucf/services/NetworkService/model/HttpRestResponse.h>
 #include <ucf/infrastructure/NetworkClient/NetworkModelTypes/http/NetworkHttpRequest.h>
 #include <ucf/utilities/FilePathUtils/FilePathUtils.h>
 
@@ -92,6 +93,44 @@ TEST_CASE("Network TLS redirect handlers reject cleartext targets", "[NetworkSer
         handler.setResponseHeader(302, insecureRedirect, {});
         CHECK_FALSE(handler.tryPrepareRedirectRequest());
         CHECK(handler.getHttpRequest().getRequestUri() == secureUrl);
+    }
+}
+
+TEST_CASE("REST requests can return a redirect to their caller", "[NetworkService][tls]")
+{
+    using namespace ucf::service::network::http;
+    constexpr auto authUrl = "https://gateway.invalid/api/auth/login";
+
+    SECTION("Credential requests receive the original 307 or 308 response")
+    {
+        const int status = GENERATE(307, 308);
+        const auto location = GENERATE("/api/auth/other", "https://other.invalid/api/auth/login");
+        HttpRestRequest request(HTTPMethod::POST, authUrl, {}, R"({"password":"test-value"})", 5);
+        request.setFollowRedirects(false);
+        request.setCaBundlePem("test CA data");
+
+        int reportedStatus = 0;
+        NetworkHttpRestHandler handler(request, [&](const HttpRestResponse& response) {
+            reportedStatus = response.getHttpResponseCode();
+        });
+        handler.setResponseHeader(status, {{"Location", location}}, {});
+
+        CHECK_FALSE(handler.tryPrepareRedirectRequest());
+        CHECK_FALSE(handler.shouldRetryRequest());
+        CHECK(handler.getHttpRequest().getRequestUri() == authUrl);
+        CHECK(handler.getHttpRequest().getCaBundlePem() == "test CA data");
+        handler.completeResponse({});
+        CHECK(reportedStatus == status);
+    }
+    SECTION("Ordinary REST requests follow a valid HTTPS redirect by default")
+    {
+        HttpRestRequest request(HTTPMethod::GET, "https://release.invalid/latest", {}, "", 5);
+        NetworkHttpRestHandler handler(request, {});
+        handler.setResponseHeader(302, {{"Location", "/manifest.json"}}, {});
+
+        REQUIRE(handler.tryPrepareRedirectRequest());
+        CHECK(handler.getHttpRequest().getRequestUri() == "https://release.invalid/manifest.json");
+        CHECK(handler.getHttpRequest().getCaBundlePem().empty());
     }
 }
 

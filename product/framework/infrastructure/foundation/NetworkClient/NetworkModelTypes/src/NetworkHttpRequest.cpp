@@ -1,5 +1,6 @@
 #include <format>
 #include <variant>
+#include <utility>
 #include <filesystem>
 
 #include <ucf/infrastructure/NetworkClient/NetworkModelTypes/http/NetworkHttpRequest.h>
@@ -29,6 +30,9 @@ public:
 
     void setTimeoutSecs(int timeout){ mTimeoutSecs = timeout;}
     int getTimeoutSecs() const{ return mTimeoutSecs;}
+
+    void setCaBundlePem(std::string pem) { mCaBundlePem = std::move(pem); }
+    const std::string& getCaBundlePem() const { return mCaBundlePem; }
     
     void setTrackingId(const std::string& trackingId){ mTrackingId = trackingId;}
     const std::string& getTrackingId() const{ return mTrackingId;}
@@ -56,6 +60,7 @@ private:
     std::string mUri;
     NetworkHttpHeaders mHeaders;
     int mTimeoutSecs;
+    std::string mCaBundlePem;
     std::string mTrackingId;
 
     NetworkHttpPayloadType mPayloadType;
@@ -83,6 +88,7 @@ void NetworkHttpRequest::DataPrivate::clear()
     mUri.clear();
     mHeaders.clear();
     mTimeoutSecs = 0;
+    mCaBundlePem.clear();
     clearPayload();
 }
 
@@ -177,6 +183,16 @@ int NetworkHttpRequest::getTimeout() const
     return mDataPrivate->getTimeoutSecs();
 }
 
+
+void NetworkHttpRequest::setCaBundlePem(std::string pem)
+{
+    mDataPrivate->setCaBundlePem(std::move(pem));
+}
+
+const std::string& NetworkHttpRequest::getCaBundlePem() const
+{
+    return mDataPrivate->getCaBundlePem();
+}
 
 NetworkHttpPayloadType NetworkHttpRequest::getPayloadType() const
 {

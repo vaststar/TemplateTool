@@ -46,6 +46,9 @@ public:
     void setTimeout(int timeout);
     int getTimeout() const;
 
+    void setCaBundlePem(std::string pem);
+    const std::string& getCaBundlePem() const;
+
     NetworkHttpPayloadType getPayloadType() const;
     size_t getPayloadSize() const;
 

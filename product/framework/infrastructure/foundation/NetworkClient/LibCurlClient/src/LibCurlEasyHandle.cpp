@@ -618,11 +618,19 @@ CURLcode LibCurlEasyHandle::setCommonOptions()
     setRequiredOption(CURLOPT_SSL_VERIFYHOST, 2L);
     setRequiredOption(CURLOPT_PROTOCOLS_STR, "https");
 
-    if (result != CURLE_OK)
+    return result;
+}
+
+CURLcode LibCurlEasyHandle::setTlsTrust(std::string_view caBundlePem)
+{
+    if (caBundlePem.empty())
     {
-        return result;
+        return configureTlsTrust(mDataPrivate->getHandle());
     }
-    return configureTlsTrust(mDataPrivate->getHandle());
+
+    // libcurl copies the public CA data and keeps peer and hostname verification enabled.
+    curl_blob caBundle{const_cast<char*>(caBundlePem.data()), caBundlePem.size(), CURL_BLOB_COPY};
+    return mDataPrivate->setOption(CURLOPT_CAINFO_BLOB, &caBundle);
 }
 
 void LibCurlEasyHandle::enableCURLDebugPrint()

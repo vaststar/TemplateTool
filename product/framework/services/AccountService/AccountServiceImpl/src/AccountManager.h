@@ -57,26 +57,21 @@ private:
         AccountManager* mManager;
     };
 
-    struct LoginAttempt
-    {
-        LoginResult result = LoginResult::Failed;
-        std::optional<UserSession> session;
-    };
-
     [[nodiscard]] SessionOperationGuard tryBeginSessionOperation();
     void endSessionOperation();
     void activateSession(const UserSession& session);
     void removeCurrentSession(const std::string& userId);
 
     [[nodiscard]] std::shared_ptr<IAccountNotificationSink> notificationSink();
-    static void publishSessionReady(const UserSession& session, const std::shared_ptr<IAccountNotificationSink>& sink);
     void runAutoLogin(SessionOperationGuard& guard, const std::shared_ptr<IAccountNotificationSink>& sink);
     void runManualLogin(const std::string& userId, bool remember, const std::string& requestId,
                         SessionOperationGuard& guard, const std::shared_ptr<IAccountNotificationSink>& sink);
     void publishAutoLoginResult(AutoLoginEvent result, const std::shared_ptr<IAccountNotificationSink>& sink);
-    // Manual sign-in supplies a remember preference. Restoring a session leaves it unchanged.
-    [[nodiscard]] LoginAttempt signIn(const std::string& userId, std::optional<bool> remember);
+    [[nodiscard]] bool verifyManualLogin(const std::string& userId) const;
     [[nodiscard]] bool verifyAutoLogin(const std::string& userId) const;
+    // Called with session admission held after verification. Restoration leaves the remember preference unchanged.
+    void activateVerifiedSession(const std::string& userId, std::optional<bool> remember,
+                                const std::shared_ptr<IAccountNotificationSink>& sink, LoginResult& result);
 
     const std::unique_ptr<AccountModel> mAccountModel;
     mutable std::mutex mSessionMutex;

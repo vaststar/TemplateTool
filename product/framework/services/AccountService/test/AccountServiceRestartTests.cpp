@@ -170,7 +170,13 @@ TEST_CASE("AccountService restores a remembered local profile after reopening SQ
         const auto appDataRoot = ucf::utilities::FilePathUtils::pathFromUtf8(first.clientInfo->getAppDataStoragePath());
         const auto userDbPath = appDataRoot / "users" / *profile / "user.db";
         CHECK_FALSE(std::filesystem::exists(userDbPath));
-        CHECK(loginAndWait(*first.account, "00000000-0000-4000-8000-000000000000", true) == LoginResult::Failed);
+        const std::string missingUserId = "00000000-0000-4000-8000-00000000000a";
+        CHECK(loginAndWait(*first.account, missingUserId, true) == LoginResult::Failed);
+        CHECK_FALSE(std::filesystem::exists(appDataRoot / "users" / missingUserId / "user.db"));
+        CHECK_FALSE(first.warehouse->isDatabaseReady("user:" + missingUserId));
+        CHECK_FALSE(first.account->currentSession());
+        CHECK(first.observer->sessions().empty());
+
         REQUIRE(loginAndWait(*first.account, *profile, remember) == LoginResult::SignedIn);
         CHECK(loginAndWait(*first.account, otherUserId, true) == LoginResult::Failed);
         firstSession = first.account->currentSession();
@@ -188,6 +194,9 @@ TEST_CASE("AccountService restores a remembered local profile after reopening SQ
             {UserContactTable::ContactIdField, UserContactTable::ContactFullNameField}, {{"local", "Local contact"}}));
         if (changeCandidate)
         {
+            REQUIRE(first.warehouse->count("shared", LocalProfileTable::TableName,
+                {{LocalProfileTable::UserIdField, otherUserId, model::DBOperatorType::Equal},
+                 {LocalProfileTable::AutoLoginAllowedField, 0, model::DBOperatorType::Equal}}) == 1);
             REQUIRE(first.warehouse->updateInDatabase("shared", RememberedAccountTable::TableName,
                 {RememberedAccountTable::UserIdField}, {otherUserId},
                 {{RememberedAccountTable::SlotField, RememberedAccountTable::LastUsedSlot, model::DBOperatorType::Equal}}) == 1);
@@ -235,6 +244,10 @@ TEST_CASE("AccountService restores a remembered local profile after reopening SQ
         CHECK(restarted.observer->sessions().empty());
         if (changeCandidate)
         {
+            const auto appDataRoot = ucf::utilities::FilePathUtils::pathFromUtf8(
+                restarted.clientInfo->getAppDataStoragePath());
+            CHECK_FALSE(std::filesystem::exists(appDataRoot / "users" / otherUserId / "user.db"));
+
             REQUIRE(loginAndWait(*restarted.account, otherUserId, false) == LoginResult::SignedIn);
             const auto manual = restarted.account->currentSession();
             REQUIRE(manual);

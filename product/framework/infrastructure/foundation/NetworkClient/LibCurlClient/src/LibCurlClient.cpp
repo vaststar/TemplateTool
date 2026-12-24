@@ -97,7 +97,12 @@ std::shared_ptr<LibCurlEasyHandle> LibCurlClient::DataPrivate::buildEasyHandle(c
     easyHandle->setTrackingId(httpRequest.getTrackingId());
     easyHandle->setRequestId(httpRequest.getRequestId());
     easyHandle->setTimeout(httpRequest.getTimeout());
-    if (auto code = easyHandle->setCommonOptions(); code != CURLE_OK)
+    auto code = easyHandle->setCommonOptions();
+    if (code == CURLE_OK)
+    {
+        code = easyHandle->setTlsTrust(httpRequest.getCaBundlePem());
+    }
+    if (code != CURLE_OK)
     {
         easyHandle->finishHandle(code);
         return {};

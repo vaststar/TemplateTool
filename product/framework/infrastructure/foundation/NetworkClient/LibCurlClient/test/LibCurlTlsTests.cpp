@@ -176,10 +176,16 @@ TEST_CASE("Network TLS verifies the certificate chain and host", "[tls]")
     int expectedStatus = 200;
     NetworkHttpHeaders expectedHeaders{{"Content-Length", "2"}, {"Connection", "close"}};
     bool rejectBody = false;
+    bool useSelectedCa = true;
     int rejectedChunks = 0;
 
     SECTION("accepts a chain rooted in the selected CA for the requested hostname")
     {
+    }
+    SECTION("rejects a private test CA with default trust")
+    {
+        useSelectedCa = false;
+        expected = CURLE_PEER_FAILED_VERIFICATION;
     }
     SECTION("rejects a server signed by an unknown CA")
     {
@@ -243,7 +249,9 @@ TEST_CASE("Network TLS verifies the certificate chain and host", "[tls]")
             throw std::runtime_error("Download sink failed");
         }
     }, {});
+    const std::string_view caBundle = useSelectedCa ? std::string_view(pem) : std::string_view{};
     REQUIRE(handle.setCommonOptions() == CURLE_OK);
+    REQUIRE(handle.setTlsTrust(caBundle) == CURLE_OK);
     handle.setURI(url);
     auto* curl = handle.getHandle();
     // Pin the fixture to loopback and ignore proxy environment settings.
@@ -254,9 +262,6 @@ TEST_CASE("Network TLS verifies the certificate chain and host", "[tls]")
     REQUIRE(curl_easy_setopt(curl, CURLOPT_RESOLVE, resolved.get()) == CURLE_OK);
     REQUIRE(curl_easy_setopt(curl, CURLOPT_NOPROXY, "*") == CURLE_OK);
     REQUIRE(curl_easy_setopt(curl, CURLOPT_TIMEOUT, 5L) == CURLE_OK);
-    curl_blob bundle{pem.data(), pem.size(), CURL_BLOB_COPY};
-    // This fixture CA affects only this handle and is never installed on the host.
-    REQUIRE(curl_easy_setopt(curl, CURLOPT_CAINFO_BLOB, &bundle) == CURLE_OK);
     CHECK(curl_easy_perform(curl) == expected);
     if (rejectBody)
     {
@@ -301,6 +306,7 @@ TEST_CASE("Network TLS rejects a cleartext initial URL", "[tls]")
     CurlRuntime runtime;
     LibCurlEasyHandle handle({}, {}, {});
     REQUIRE(handle.setCommonOptions() == CURLE_OK);
+    REQUIRE(handle.setTlsTrust({}) == CURLE_OK);
     handle.setURI("http://127.0.0.1:1/");
     REQUIRE(curl_easy_setopt(handle.getHandle(), CURLOPT_NOPROXY, "*") == CURLE_OK);
     REQUIRE(curl_easy_setopt(handle.getHandle(), CURLOPT_TIMEOUT, 2L) == CURLE_OK);

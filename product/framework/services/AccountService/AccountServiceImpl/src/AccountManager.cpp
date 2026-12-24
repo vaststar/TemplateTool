@@ -54,15 +54,6 @@ std::shared_ptr<IAccountNotificationSink> AccountManager::notificationSink()
     return mNotificationSink.lock();
 }
 
-void AccountManager::publishSessionReady(
-    const UserSession& session, const std::shared_ptr<IAccountNotificationSink>& sink)
-{
-    if (sink)
-    {
-        sink->onUserSessionReady(session);
-    }
-}
-
 void AccountManager::tryAutoLogin()
 {
     std::shared_ptr<IAccountNotificationSink> sink;
@@ -116,6 +107,7 @@ void AccountManager::runAutoLogin(
     SessionOperationGuard& guard, const std::shared_ptr<IAccountNotificationSink>& sink)
 {
     auto result = AutoLoginEvent::Failed;
+    auto activationResult = LoginResult::Failed;
     std::exception_ptr error;
     try
     {
@@ -135,10 +127,9 @@ void AccountManager::runAutoLogin(
                 {
                     sink->onAutoLoginEvent(AutoLoginEvent::Started);
                 }
-                if (const auto login = signIn(*userId, std::nullopt); login.session)
+                if (verifyAutoLogin(*userId))
                 {
-                    result = AutoLoginEvent::SignedIn;
-                    publishSessionReady(*login.session, sink);
+                    activateVerifiedSession(*userId, std::nullopt, sink, activationResult);
                 }
             }
         }
@@ -148,6 +139,10 @@ void AccountManager::runAutoLogin(
         error = std::current_exception();
     }
 
+    if (activationResult == LoginResult::SignedIn)
+    {
+        result = AutoLoginEvent::SignedIn;
+    }
     guard.release();
     publishAutoLoginResult(result, sink);
     if (error)
@@ -264,11 +259,9 @@ void AccountManager::runManualLogin(
     std::exception_ptr error;
     try
     {
-        const auto login = signIn(userId, remember);
-        result = login.result;
-        if (login.session)
+        if (!currentSession() && verifyManualLogin(userId))
         {
-            publishSessionReady(*login.session, sink);
+            activateVerifiedSession(userId, remember, sink, result);
         }
     }
     catch (...)
@@ -287,32 +280,32 @@ void AccountManager::runManualLogin(
     }
 }
 
-AccountManager::LoginAttempt AccountManager::signIn(const std::string& userId, std::optional<bool> remember)
+bool AccountManager::verifyManualLogin(const std::string& userId) const
 {
-    if (currentSession())
-    {
-        return {};
-    }
+    // Local manual sign-in only requires a profile. The flag applies to restoration.
+    return mAccountModel->loadLocalProfileRestorePermission(userId).has_value();
+}
 
-    const bool authorized = remember.has_value()
-        ? mAccountModel->loadLocalProfileRestorePermission(userId).has_value()
-        : verifyAutoLogin(userId);
-    if (!authorized)
-    {
-        return {};
-    }
-
+void AccountManager::activateVerifiedSession(
+    const std::string& userId, std::optional<bool> remember,
+    const std::shared_ptr<IAccountNotificationSink>& sink, LoginResult& result)
+{
     UserSession session{userId, utilities::UUIDUtils::generateUUID(), {}};
     auto dbId = mAccountModel->prepareProfileData(userId);
     if (!dbId)
     {
-        return {};
+        return;
     }
     session.dbId = std::move(*dbId);
 
     const bool rememberSaved = !remember.has_value() || mAccountModel->saveRememberedAccount(userId, *remember);
     activateSession(session);
-    return {rememberSaved ? LoginResult::SignedIn : LoginResult::SignedInRememberFailed, std::move(session)};
+    // Record the committed result before synchronously notifying subscribers.
+    result = rememberSaved ? LoginResult::SignedIn : LoginResult::SignedInRememberFailed;
+    if (sink)
+    {
+        sink->onUserSessionReady(session);
+    }
 }
 
 LogoutResult AccountManager::logout()

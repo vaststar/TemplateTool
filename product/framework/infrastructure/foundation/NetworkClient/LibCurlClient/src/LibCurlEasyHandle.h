@@ -3,6 +3,7 @@
 #include <atomic>
 #include <map>
 #include <memory>
+#include <string_view>
 #include <curl/curl.h>
 #include <ucf/infrastructure/NetworkClient/NetworkModelTypes/http/NetworkHttpTypes.h>
 namespace ucf::infrastructure::network::libcurl{
@@ -25,6 +26,7 @@ public:
     void setTimeout(int timeoutSecs);
     void setInFileSizeLarge(size_t file_size);
     CURLcode setCommonOptions();
+    CURLcode setTlsTrust(std::string_view caBundlePem);
     void enableCURLDebugPrint();
     void setRequestDataString(const std::string& jsonString);
     void setRequestDataBuffer(ucf::infrastructure::network::http::ByteBufferPtr buffer, ucf::infrastructure::network::http::UploadProgressFunction progressFunc);
