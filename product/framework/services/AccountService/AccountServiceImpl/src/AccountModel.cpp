@@ -2,7 +2,6 @@
 
 #include <utility>
 
-#include <ucf/services/DataWarehouseService/IDataWarehouseService.h>
 #include <ucf/utilities/UUIDUtils/UUIDUtils.h>
 
 #include "AccountDBAccess.h"
@@ -16,90 +15,103 @@ AccountModel::AccountModel(framework::ICoreFrameworkWPtr coreFramework)
 
 AccountModel::~AccountModel() = default;
 
-bool AccountModel::bindSharedDatabase(const std::string& dbId)
+std::variant<RestoreTarget, UserDataOpenResult> AccountModel::lastSession() const
 {
-    return mAccountDBAccess->bindSharedDatabase(dbId);
+    const auto startup = mAccountDBAccess->loadStartup();
+    if (!startup)
+    {
+        return UserDataOpenResult::Failed;
+    }
+    if (!startup->last.dataId)
+    {
+        return UserDataOpenResult::NothingToRestore;
+    }
+    if (startup->last.dataId == startup->guestDataId)
+    {
+        return RestoreTarget{*startup->last.dataId, {}, {}};
+    }
+    const auto account = mAccountDBAccess->findRemoteAccount(*startup->last.dataId);
+    if (!account || !startup->last.credential)
+    {
+        return UserDataOpenResult::SignInRequired;
+    }
+    return RestoreTarget{*startup->last.dataId, account, startup->last.credential};
 }
 
-std::vector<AccountInfo> AccountModel::listAccounts() const
+AccountModel::OpenResult AccountModel::openSavedSession(const RestoreTarget& target) const
 {
-    return mAccountDBAccess->listAccounts();
+    auto result = openUserData(target.dataId, false);
+    if (auto* session = std::get_if<UserSession>(&result))
+    {
+        session->remoteAccount = target.remoteAccount;
+    }
+    return result;
 }
 
-std::optional<AccountInfo> AccountModel::getAccount(const std::string& userId) const
+AccountModel::OpenResult AccountModel::enterGuest() const
 {
-    return mAccountDBAccess->getAccount(userId);
+    auto startup = mAccountDBAccess->loadStartup();
+    if (!startup)
+    {
+        return UserDataOpenResult::Failed;
+    }
+
+    if (!startup->guestDataId)
+    {
+        startup->guestDataId = utilities::UUIDUtils::generateUUID();
+        if (!mAccountDBAccess->saveGuestDataId(*startup->guestDataId))
+        {
+            return UserDataOpenResult::Failed;
+        }
+    }
+    auto opened = openUserData(*startup->guestDataId, true);
+    if (const auto* session = std::get_if<UserSession>(&opened); session && !saveLastSession({session->userDataId, {}}))
+    {
+        static_cast<void>(closeUserSession(*session));
+        return UserDataOpenResult::Failed;
+    }
+    return opened;
 }
 
-std::optional<std::string> AccountModel::createProfile(const std::optional<std::string>& displayName) const
+AccountModel::OpenResult AccountModel::prepareRemoteUserData(const RemoteAccountIdentity& identity) const
 {
-    auto userId = utilities::UUIDUtils::generateUUID();
-    if (!mAccountDBAccess->insertProfile(userId, displayName))
+    if (!mAccountDBAccess->loadStartup())
+    {
+        return UserDataOpenResult::Failed;
+    }
+    const auto dataId = mAccountDBAccess->findOrCreateRemoteDataId(identity);
+    return dataId ? openUserData(*dataId, true) : OpenResult{UserDataOpenResult::Failed};
+}
+
+bool AccountModel::saveLastSession(const LastSessionRecord& record) const
+{
+    return mAccountDBAccess->saveLastSession(record);
+}
+
+std::optional<LastSessionRecord> AccountModel::clearLastSession() const
+{
+    const auto startup = mAccountDBAccess->loadStartup();
+    if (!startup || !saveLastSession({}))
     {
         return std::nullopt;
     }
-    return userId;
+    return startup->last;
 }
 
-bool AccountModel::updateDisplayName(
-    const std::string& userId, const std::optional<std::string>& displayName) const
+AccountModel::OpenResult AccountModel::openUserData(const UserDataId& dataId, bool createIfMissing) const
 {
-    return mAccountDBAccess->updateDisplayName(userId, displayName);
-}
-
-bool AccountModel::loadAutoLoginUserId(std::optional<std::string>& candidate) const
-{
-    return mAccountDBAccess->loadAutoLoginUserId(candidate);
-}
-
-std::optional<bool> AccountModel::loadLocalProfileRestorePermission(const std::string& userId) const
-{
-    return mAccountDBAccess->loadLocalProfileRestorePermission(userId);
-}
-
-bool AccountModel::saveRememberedAccount(const std::string& userId, bool remember) const
-{
-    return mAccountDBAccess->saveRememberedAccount(userId, remember);
-}
-
-std::optional<std::string> AccountModel::prepareProfileData(const std::string& userId) const
-{
-    return mAccountDBAccess->openUserDatabase(userId);
-}
-
-AccountModel::ProfileReleaseResult AccountModel::releaseProfileData(const std::string& userId) const
-{
-    switch (mAccountDBAccess->closeUserDatabase(userId))
+    auto sessionId = utilities::UUIDUtils::generateUUID();
+    auto dbId = mAccountDBAccess->openUserDataDatabase(dataId, createIfMissing);
+    if (!dbId)
     {
-    case DbCloseResult::Closed:
-    case DbCloseResult::AlreadyClosed:
-        return ProfileReleaseResult::Released;
-    case DbCloseResult::Busy:
-        return ProfileReleaseResult::Busy;
-    case DbCloseResult::Failed:
-        return ProfileReleaseResult::Failed;
+        return UserDataOpenResult::Failed;
     }
-    return ProfileReleaseResult::Failed;
+    return UserSession{dataId, std::move(sessionId), std::move(*dbId)};
 }
 
-void AccountModel::storeSession(const UserSession& session)
+DbCloseResult AccountModel::closeUserSession(const UserSession& session) const
 {
-    mSessionsByUserId.insert_or_assign(session.userId, session);
-}
-
-std::optional<UserSession> AccountModel::sessionForUser(const std::string& userId) const
-{
-    const auto session = mSessionsByUserId.find(userId);
-    if (session == mSessionsByUserId.end())
-    {
-        return std::nullopt;
-    }
-    return session->second;
-}
-
-void AccountModel::removeSession(const std::string& userId)
-{
-    mSessionsByUserId.erase(userId);
+    return mAccountDBAccess->closeUserDataDatabase(session.dbId);
 }
 
 } // namespace ucf::service

@@ -4,7 +4,7 @@ namespace db::schema{
 
 std::vector<ucf::service::model::DBTableModel> sharedDatabaseTables()
 {
-    return {SettingsTable{}, RememberedAccountTable{}, LocalProfileTable{}};
+    return {SettingsTable{}, AccountStartupTable{}, RemoteAccountTable{}};
 }
 
 std::vector<ucf::service::model::DBTableModel> userDatabaseTables()
@@ -100,22 +100,22 @@ SettingsTable::SettingsTable()
 {
 }
 
-RememberedAccountTable::RememberedAccountTable()
+AccountStartupTable::AccountStartupTable()
     : ucf::service::model::DBTableModel(TableName,{
-        {SlotField,             "TEXT PRIMARY KEY NOT NULL"},
-        {UserIdField,           "TEXT NOT NULL"},
-        {AutoLoginEnabledField, "INTEGER NOT NULL"}
+        {SlotField,        "INTEGER PRIMARY KEY CHECK (Slot = 1)"},
+        {GuestDataIdField, "TEXT"},
+        {LastDataIdField,  "TEXT"},
+        {RefreshTokenField, "TEXT"},
+        {GatewayOriginField, "TEXT"}
     })
 {
 }
 
-LocalProfileTable::LocalProfileTable()
+RemoteAccountTable::RemoteAccountTable()
     : ucf::service::model::DBTableModel(TableName,{
-        {UserIdField,           "TEXT PRIMARY KEY NOT NULL"},
-        {AutoLoginAllowedField, "INTEGER NOT NULL DEFAULT 0"},
-        {DisplayNameField,      "TEXT"},
-        {UsernameField,         "TEXT"},
-        {EmailField,            "TEXT"}
+        {RemoteUserIdField, "TEXT PRIMARY KEY NOT NULL COLLATE NOCASE"},
+        {UserDataIdField,   "TEXT UNIQUE NOT NULL"},
+        {DisplayNameField,  "TEXT NOT NULL DEFAULT ''"}
     })
 {
 }

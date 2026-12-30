@@ -43,6 +43,17 @@ std::optional<std::string> ClientInfoDBAccess::openSharedDatabase(const std::fil
     return config.getDBId();
 }
 
+std::optional<std::string> ClientInfoDBAccess::getSharedDatabaseId() const
+{
+    const auto core = mCoreFrameworkWPtr.lock();
+    const auto warehouse = core ? core->getService<IDataWarehouseService>().lock() : nullptr;
+    if (!warehouse || !warehouse->isDatabaseReady(kSharedDatabaseId))
+    {
+        return std::nullopt;
+    }
+    return kSharedDatabaseId;
+}
+
 void ClientInfoDBAccess::setDatabaseId(const std::string& dbId)
 {
     mDatabaseId = dbId;

@@ -38,8 +38,6 @@ public:
     void setFollowRedirects(bool followRedirects) { mFollowRedirects = followRedirects; }
     bool getFollowRedirects() const { return mFollowRedirects; }
 
-    void setCaBundlePem(std::string pem) { mCaBundlePem = std::move(pem); }
-    const std::string& getCaBundlePem() const { return mCaBundlePem; }
 private:
     std::string mRequestId;
     HTTPMethod mMethod;
@@ -50,7 +48,6 @@ private:
 
     std::string mPayloadJson;
     bool mFollowRedirects = true;
-    std::string mCaBundlePem;
 };
 
 HttpRestRequest::DataPrivate::DataPrivate()
@@ -129,16 +126,6 @@ void HttpRestRequest::setFollowRedirects(bool followRedirects)
 bool HttpRestRequest::getFollowRedirects() const
 {
     return mDataPrivate->getFollowRedirects();
-}
-
-void HttpRestRequest::setCaBundlePem(std::string pem)
-{
-    mDataPrivate->setCaBundlePem(std::move(pem));
-}
-
-const std::string& HttpRestRequest::getCaBundlePem() const
-{
-    return mDataPrivate->getCaBundlePem();
 }
 
 size_t HttpRestRequest::getPayloadSize() const

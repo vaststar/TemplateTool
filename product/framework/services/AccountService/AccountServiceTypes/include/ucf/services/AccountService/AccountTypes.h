@@ -1,51 +1,53 @@
 #pragma once
 
+#include <functional>
 #include <optional>
 #include <string>
 
 namespace ucf::service {
 
-enum class AutoLoginEvent
-{
-    Started,
-    SignedIn,
-    NoRememberedAccount,
-    AlreadySignedIn,
-    Failed,
-    Busy
-};
+// Locally generated key for users/<UserDataId>; remote users are mapped by server userId.
+using UserDataId = std::string;
 
-enum class LoginResult
-{
-    Failed,
-    SignedIn,
-    SignedInRememberFailed // The session is active; the previous remember preference was retained.
-};
-
-enum class LogoutResult
-{
-    SignedOut,
-    NoSession,
-    Busy,
-    RememberUpdateFailed,
-    StorageReleaseFailed
-};
-
-struct AccountInfo
+struct RemoteAccountIdentity
 {
     std::string userId;
-    std::optional<std::string> displayName;
-    std::optional<std::string> username;
-    std::optional<std::string> email;
+    std::string displayName;
 
-    bool operator==(const AccountInfo&) const = default;
+    bool operator==(const RemoteAccountIdentity&) const = default;
 };
 
 struct UserSession
 {
-    std::string userId;
+    UserDataId userDataId;
     std::string sessionId;
     std::string dbId;
+    std::optional<RemoteAccountIdentity> remoteAccount{};
+    bool remoteOnline = false;
+
+    bool operator==(const UserSession&) const = default;
 };
+
+enum class UserDataOpenResult { Opened, NothingToRestore, SignInRequired, VerificationFailed, Busy, Failed };
+enum class UserSessionCloseResult { Closed, NoSession, Busy, Failed };
+
+enum class RemoteSignInResult
+{
+    SignedIn,
+    Busy,
+    InvalidInput,
+    InvalidCredentials,
+    EmailTaken,
+    AccountDisabled,
+    RateLimited,
+    ServerUnavailable,
+    LocalDataUnavailable,
+    RegisteredSignInRequired,
+    Failed,
+    AlreadySignedIn
+};
+
+using UserDataOpenCompletion = std::function<void(UserDataOpenResult)>;
+using RemoteSignInCompletion = std::function<void(RemoteSignInResult)>;
 
 } // namespace ucf::service

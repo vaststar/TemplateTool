@@ -8,6 +8,4 @@ UIViewAppendBuildInputs(
     PRIVATE_INCLUDE_DIRS
         include
         include/MainWindowTitleBar
-    PRIVATE_DEPENDENCIES
-        AccountViewModelApi
 )

@@ -132,6 +132,14 @@ public:
 
     unsigned short port() const { return mPort; }
 
+    std::string requestHeaders()
+    {
+        mIo.stop();
+        mThread.join();
+        const auto end = mRequest.find("\r\n\r\n");
+        return end == std::string::npos ? mRequest : mRequest.substr(0, end + 2);
+    }
+
 private:
     void readRequest()
     {
@@ -181,6 +189,12 @@ TEST_CASE("Network TLS verifies the certificate chain and host", "[tls]")
 
     SECTION("accepts a chain rooted in the selected CA for the requested hostname")
     {
+    }
+    SECTION("accepts the signing CA after another certificate in the same PEM bundle")
+    {
+        const auto otherKey = makeKey();
+        const auto otherRoot = makeCertificate(otherKey.get(), "TemplateTool unrelated CA", 3, nullptr, otherKey.get());
+        pem.insert(0, toPem(otherRoot.get()));
     }
     SECTION("rejects a private test CA with default trust")
     {
@@ -275,6 +289,40 @@ TEST_CASE("Network TLS verifies the certificate chain and host", "[tls]")
         CHECK(receivedStatus == expectedStatus);
         CHECK(receivedHeaders == expectedHeaders);
     }
+}
+
+TEST_CASE("Network TLS sends known JSON POST bodies with a fixed content length", "[tls]")
+{
+    CurlRuntime runtime;
+    const auto rootKey = makeKey();
+    const auto root = makeCertificate(rootKey.get(), "Test Root", 1, nullptr, rootKey.get());
+    const auto serverKey = makeKey();
+    const auto certificate = makeCertificate(serverKey.get(), "localhost", 2, root.get(), rootKey.get());
+    LoopbackTlsServer server(certificate.get(), serverKey.get(),
+        "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+
+    const std::string payload = R"({"name":"test"})";
+    LibCurlEasyHandle handle({}, {}, {});
+    handle.setHttpMethod(ucf::infrastructure::network::http::HTTPMethod::POST);
+    handle.setURI("https://localhost:" + std::to_string(server.port()) + "/");
+    const NetworkHttpHeaders headers{
+        {"Content-Type", "application/json"},
+        {"Content-Length", std::to_string(payload.size())},
+        {"Expect", ""}
+    };
+    handle.setHeaders(headers);
+    REQUIRE(handle.setCommonOptions() == CURLE_OK);
+    REQUIRE(handle.setTlsTrust(toPem(root.get())) == CURLE_OK);
+    handle.setRequestDataString(payload);
+
+    auto* curl = handle.getHandle();
+    REQUIRE(curl_easy_setopt(curl, CURLOPT_NOPROXY, "*") == CURLE_OK);
+    REQUIRE(curl_easy_setopt(curl, CURLOPT_TIMEOUT, 5L) == CURLE_OK);
+    REQUIRE(curl_easy_perform(curl) == CURLE_OK);
+
+    const auto request = server.requestHeaders();
+    CHECK(request.find("Content-Length: " + std::to_string(payload.size()) + "\r\n") != std::string::npos);
+    CHECK(request.find("Transfer-Encoding:") == std::string::npos);
 }
 
 TEST_CASE("Network TLS requires HTTPS at every redirect hop", "[tls]")

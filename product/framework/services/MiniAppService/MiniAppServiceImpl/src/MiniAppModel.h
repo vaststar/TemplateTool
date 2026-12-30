@@ -37,7 +37,7 @@ public:
     [[nodiscard]] std::string getAppIconPath(const std::string& appDataRoot, const std::string& appId) const;
     [[nodiscard]] std::optional<InstalledPackage> resolveInstalledPackage(
         const std::string& appDataRoot, const std::string& appId) const;
-    [[nodiscard]] std::string prepareAccountDirectory(const std::string& root, const std::string& userId,
+    [[nodiscard]] std::string prepareUserDataDirectory(const std::string& root, const std::string& userId,
                                                        const std::string& appId, DirectoryKind kind) const;
 
 private:

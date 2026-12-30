@@ -14,7 +14,8 @@ Rectangle
     property MainWindowTitleBarController controller: MainWindowTitleBarController {}
 
     signal avatarClicked()
-    signal signOutRequested()
+    signal remoteSignInRequested()
+    signal closeSessionRequested()
 
     onAvatarClicked: accountMenu.popup(0, avatarButton.height)
 
@@ -147,29 +148,34 @@ Rectangle
     UTMenu {
         id: accountMenu
         parent: avatarButton
+        width: root.controller.guestSession ? 200 : 340
 
         UTText {
-            objectName: "accountMenuDisplayName"
-            text: root.controller.accountDisplayName || qsTr("Local account")
+            objectName: "accountMenuName"
+            leftPadding: 12
+            rightPadding: 12
+            height: 32
+            verticalAlignment: Text.AlignVCenter
+            text: root.controller.guestSession ? qsTr("Guest")
+                : root.controller.offlineSession ? qsTr("%1 (offline)").arg(root.controller.accountName)
+                                                : root.controller.accountName
             textFormat: Text.PlainText
-            leftPadding: 8
-            rightPadding: 8
-            topPadding: 6
-            bottomPadding: 6
             maximumLineCount: 1
             elide: Text.ElideRight
         }
 
         UTMenuItem {
-            objectName: "editAccountDisplayNameAction"
-            text: qsTr("Edit display name")
-            onTriggered: root.controller.showDisplayNameEditor(root.appWindow)
+            objectName: "remoteSignInAction"
+            visible: root.controller.guestSession
+            height: root.controller.guestSession ? itemHeight : 0
+            text: qsTr("Sign in or register")
+            onTriggered: root.remoteSignInRequested()
         }
 
         UTMenuItem {
-            objectName: "signOutAction"
-            text: qsTr("Sign out")
-            onTriggered: root.signOutRequested()
+            objectName: "closeSessionAction"
+            text: root.controller.guestSession ? qsTr("Exit guest mode") : qsTr("Sign out")
+            onTriggered: root.closeSessionRequested()
         }
     }
 }

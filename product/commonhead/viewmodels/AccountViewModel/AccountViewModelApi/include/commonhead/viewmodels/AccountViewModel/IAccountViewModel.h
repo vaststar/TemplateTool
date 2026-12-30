@@ -1,66 +1,49 @@
 #pragma once
 
+#include <functional>
 #include <optional>
 #include <string>
-#include <vector>
 
 #include <commonhead/utilities/VMNotificationHelper/IVMNotificationHelper.h>
 #include <commonhead/viewmodels/ViewModelCore/IViewModel.h>
 
 namespace commonHead::viewModels {
 
-struct AccountInfo
-{
-    std::string userId;
-    std::optional<std::string> displayName;
-    std::optional<std::string> username;
-    std::optional<std::string> email;
+enum class UserDataOpenResult { Opened, NothingToRestore, SignInRequired, VerificationFailed, Busy, Failed };
+enum class UserSessionCloseResult { Closed, NoSession, Busy, Failed };
 
-    bool operator==(const AccountInfo&) const = default;
-};
-
-enum class AccountLoginResult
+enum class RemoteSignInResult
 {
-    Failed,
     SignedIn,
-    SignedInRememberFailed,
-    ServiceUnavailable
-};
-
-enum class AccountAutoLoginEvent
-{
-    Started,
-    SignedIn,
-    NoRememberedAccount,
-    Failed,
-    Busy
-};
-
-enum class AccountLogoutResult
-{
-    SignedOut,
-    NoSession,
     Busy,
-    RememberUpdateFailed,
-    StorageReleaseFailed,
-    ServiceUnavailable
+    InvalidInput,
+    InvalidCredentials,
+    EmailTaken,
+    AccountDisabled,
+    RateLimited,
+    ServerUnavailable,
+    LocalDataUnavailable,
+    RegisteredSignInRequired,
+    Failed,
+    AlreadySignedIn
+};
+
+using UserDataOpenCompletion = std::function<void(UserDataOpenResult)>;
+using RemoteSignInCompletion = std::function<void(RemoteSignInResult)>;
+
+struct ActiveAccount
+{
+    bool isGuest = true;
+    std::string userId;
+    std::string displayName;
+    bool isOffline = false;
 };
 
 class IAccountViewModelCallback
 {
 public:
     virtual ~IAccountViewModelCallback() = default;
-
-    // Query currentAccount() for the new state. Delivered on the service callback thread.
-    virtual void onAccountChanged() = 0;
-
-    virtual void onDisplayNameUpdateFinished(const std::string& /*requestId*/, bool /*updated*/) {}
-
-    // May arrive on a worker or inline with tryAutoLogin().
-    virtual void onAutoLoginEvent(AccountAutoLoginEvent /*event*/) {}
-
-    // May arrive on a worker or inline with login().
-    virtual void onLoginFinished(const std::string& /*requestId*/, AccountLoginResult /*result*/) {}
+    virtual void onUserSessionChanged() {}
 };
 
 class IAccountViewModel
@@ -71,20 +54,14 @@ public:
     using IViewModel::IViewModel;
     ~IAccountViewModel() override = default;
 
-    // Returns the known accounts, or an empty list.
-    [[nodiscard]] virtual std::vector<AccountInfo> listAccounts() const = 0;
-    [[nodiscard]] virtual std::optional<AccountInfo> getAccount(const std::string& userId) const = 0;
-    [[nodiscard]] virtual std::optional<std::string> createProfile(
-        const std::optional<std::string>& displayName = std::nullopt) = 0;
-    virtual void updateCurrentDisplayName(const std::optional<std::string>& displayName,
-                                          const std::string& requestId) = 0;
-    // Register a callback before trying auto-login to receive its events.
-    virtual void tryAutoLogin() = 0;
-    // Register a callback before requesting sign-in. The result carries the caller's request ID.
-    virtual void login(const std::string& userId, bool remember, const std::string& requestId) = 0;
-    [[nodiscard]] virtual AccountLogoutResult logout() = 0;
-    // The active user ID, if there is a current session.
-    [[nodiscard]] virtual std::optional<std::string> currentAccount() const = 0;
+    virtual void restoreLastSession(UserDataOpenCompletion complete) = 0;
+    virtual void enterGuest(UserDataOpenCompletion complete) = 0;
+    virtual void signIn(std::string email, std::string password, RemoteSignInCompletion complete) = 0;
+    virtual void registerAndSignIn(std::string email, std::string password, std::string displayName,
+                                   RemoteSignInCompletion complete) = 0;
+    [[nodiscard]] virtual UserSessionCloseResult closeUserSession() = 0;
+    [[nodiscard]] virtual std::optional<std::string> currentUserDataId() const = 0;
+    [[nodiscard]] virtual std::optional<ActiveAccount> currentAccount() const = 0;
 };
 
 } // namespace commonHead::viewModels

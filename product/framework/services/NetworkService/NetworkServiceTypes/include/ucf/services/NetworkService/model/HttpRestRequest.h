@@ -31,8 +31,6 @@ public:
     bool getFollowRedirects() const;
 
     // An empty bundle selects the standard platform trust configuration.
-    void setCaBundlePem(std::string pem);
-    const std::string& getCaBundlePem() const;
 
     size_t getPayloadSize() const;
     const std::string& getPayloadJsonString() const;

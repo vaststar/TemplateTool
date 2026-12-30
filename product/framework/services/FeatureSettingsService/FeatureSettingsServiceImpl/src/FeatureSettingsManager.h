@@ -38,8 +38,8 @@ public:
 
     void activate();
     void deactivate();
-    void onUserSessionReady(const UserSession& session, std::function<void()> ready);
-    void onUserSessionEnded(const UserSession& session);
+    void onUserSessionOpened(const UserSession& session, std::function<void()> ready);
+    void onUserSessionClosed(const UserSession& session);
 
 private:
     std::optional<UserSession> accountSession() const;

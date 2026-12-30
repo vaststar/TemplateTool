@@ -88,7 +88,7 @@ void MiniAppService::initService()
             account->registerCallback(self);
             if (const auto session = account->currentSession())
             {
-                onUserSessionReady(*session);
+                onUserSessionOpened(*session);
             }
         }
     }
@@ -135,14 +135,14 @@ void MiniAppService::onCoreFrameworkExit()
     SERVICE_LOG_DEBUG("CoreFramework exit notification received");
 }
 
-void MiniAppService::onUserSessionReady(const UserSession& session)
+void MiniAppService::onUserSessionOpened(const UserSession& session)
 {
-    mDataPrivate->getMiniAppManager().onUserSessionReady(session);
+    mDataPrivate->getMiniAppManager().onUserSessionOpened(session);
 }
 
-void MiniAppService::onUserSessionEnded(const UserSession& session)
+void MiniAppService::onUserSessionClosed(const UserSession& session)
 {
-    if (mDataPrivate->getMiniAppManager().onUserSessionEnded(session))
+    if (mDataPrivate->getMiniAppManager().onUserSessionClosed(session))
     {
         fireNotification(&IMiniAppServiceCallback::onMiniAppSessionEnded, session.sessionId);
     }

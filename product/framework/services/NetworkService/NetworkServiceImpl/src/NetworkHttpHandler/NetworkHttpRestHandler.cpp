@@ -1,6 +1,8 @@
 
 #include "NetworkHttpRestHandler.h"
 
+#include <utility>
+
 #include <ucf/infrastructure/NetworkClient/LibCurlClient/HttpRedirect.h>
 #include <ucf/infrastructure/NetworkClient/NetworkModelTypes/http/NetworkHttpTypes.h>
 #include <ucf/infrastructure/NetworkClient/NetworkModelTypes/http/NetworkHttpRequest.h>
@@ -21,6 +23,7 @@ public:
     DataPrivate(const ucf::service::network::http::HttpRestRequest& restRequest, const HttpRestResponseCallbackFunc& restResponseCallback);
     
     const ucf::infrastructure::network::http::NetworkHttpRequest& getHttpRequest() const{ return mHttpRequest;}
+    void setCaBundlePem(std::string pem){ mHttpRequest.setCaBundlePem(std::move(pem));}
     ucf::infrastructure::network::http::NetworkHttpResponse& getHttpResponse(){return mHttpResponse;}
     const ucf::service::network::http::HttpRestResponseCallbackFunc& getResponseCallback() const{return mResponseCallBack;}
 
@@ -77,7 +80,6 @@ void NetworkHttpRestHandler::DataPrivate::convertRestRequestToHttpRequest(const 
     httpRequest.setTrackingId(restRequest.getTrackingId());
     httpRequest.setRequestUri(restRequest.getRequestUri());
     httpRequest.setTimeout(restRequest.getTimeout());
-    httpRequest.setCaBundlePem(restRequest.getCaBundlePem());
     httpRequest.setPayloadString(restRequest.getPayloadJsonString());
 }
 
@@ -121,6 +123,11 @@ NetworkHttpRestHandler::~NetworkHttpRestHandler()
 const ucf::infrastructure::network::http::NetworkHttpRequest& NetworkHttpRestHandler::getHttpRequest() const
 {
     return mDataPrivate->getHttpRequest();
+}
+
+void NetworkHttpRestHandler::setCaBundlePem(std::string pem)
+{
+    mDataPrivate->setCaBundlePem(std::move(pem));
 }
 
 void NetworkHttpRestHandler::setResponseHeader(int statusCode, const ucf::infrastructure::network::http::NetworkHttpHeaders& headers, std::optional<ucf::infrastructure::network::http::ResponseErrorStruct> errorData)

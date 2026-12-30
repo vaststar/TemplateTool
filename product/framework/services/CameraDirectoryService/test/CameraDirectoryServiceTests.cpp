@@ -24,13 +24,14 @@
 #include <ucf/services/DataWarehouseService/IDataWarehouseService.h>
 #include <ucf/utilities/NotificationHelper/NotificationHelper.h>
 
-#include "AccountTestLogin.h"
+#include "AccountTestUserData.h"
 #include "AccountTestStorage.h"
 
 namespace {
 
 using namespace ucf::service;
-using ucf::service::test::loginAndWait;
+using ucf::service::test::openAndWait;
+using ucf::service::test::openSeededGuest;
 
 class TestCamera final : public model::ICameraEntry
 {
@@ -81,36 +82,24 @@ public:
     void publishSession(std::string sessionId)
     {
         mSession = UserSession{"profile", std::move(sessionId), "user:profile"};
-        fireNotification(&IAccountServiceCallback::onUserSessionReady, *mSession);
+        fireNotification(&IAccountServiceCallback::onUserSessionOpened, *mSession);
     }
 
     std::string getServiceName() const override { return "TestAccountSessions"; }
-    std::vector<AccountInfo> listAccounts() const override { return {}; }
-    std::optional<AccountInfo> getAccount(const std::string&) const override { return std::nullopt; }
-    std::optional<std::string> createProfile(const std::optional<std::string>&) override { return std::nullopt; }
-    void updateCurrentDisplayName(const std::optional<std::string>&, const std::string& requestId) override
-    {
-        fireNotification(&IAccountServiceCallback::onDisplayNameUpdateFinished, requestId, false);
-    }
-    void tryAutoLogin() override
-    {
-        fireNotification(&IAccountServiceCallback::onAutoLoginEvent,
-            mSession ? AutoLoginEvent::AlreadySignedIn : AutoLoginEvent::NoRememberedAccount);
-    }
-    void login(const std::string&, bool, const std::string& requestId) override
-    {
-        fireNotification(&IAccountServiceCallback::onLoginFinished, requestId, LoginResult::Failed);
-    }
+    void restoreLastSession(ucf::service::UserDataOpenCompletion) override {}
+    void signIn(std::string, std::string, ucf::service::RemoteSignInCompletion) override {}
+    void registerAndSignIn(std::string, std::string, std::string, ucf::service::RemoteSignInCompletion) override {}
+    void enterGuest(ucf::service::UserDataOpenCompletion) override {}
     std::optional<UserSession> currentSession() const override { return mSession; }
 
-    LogoutResult logout() override
+    UserSessionCloseResult closeUserSession() override
     {
         if (const auto ended = std::exchange(mSession, std::nullopt))
         {
-            fireNotification(&IAccountServiceCallback::onUserSessionEnded, *ended);
-            return LogoutResult::SignedOut;
+            fireNotification(&IAccountServiceCallback::onUserSessionClosed, *ended);
+            return UserSessionCloseResult::Closed;
         }
-        return LogoutResult::NoSession;
+        return UserSessionCloseResult::NoSession;
     }
 
 private:
@@ -157,7 +146,7 @@ TEST_CASE("CameraDirectoryService can be created through its public creator", "[
     REQUIRE(service->getServiceName() == "CameraDirectoryService");
 }
 
-TEST_CASE("CameraDirectoryService reloads isolated SQLite directories on login", "[CameraDirectoryService][Integration]")
+TEST_CASE("CameraDirectoryService reloads isolated SQLite directories by user data", "[CameraDirectoryService][Integration]")
 {
     using db::schema::CameraTable;
     using Event = DirectoryObserver::Event;
@@ -173,17 +162,16 @@ TEST_CASE("CameraDirectoryService reloads isolated SQLite directories on login",
     CHECK_FALSE(runtime.directory->isCameraDirectoryReady());
     CHECK(observer->events.empty());
 
-    const auto userA = runtime.account->createProfile();
-    const auto userB = runtime.account->createProfile();
-    REQUIRE(userA);
-    REQUIRE(userB);
-
     const std::string cameraId = "same-camera";
     const auto cameraA = std::make_shared<TestCamera>(cameraId, "Camera A", media::LocalCameraSource{3});
     const media::NetworkCameraSource sourceB{"rtsp://camera-b.invalid/live", "tcp", 2100, 3200};
     const auto cameraB = std::make_shared<TestCamera>(cameraId, "Camera B", sourceB);
 
-    REQUIRE(loginAndWait(*runtime.account, *userA, false) == LoginResult::SignedIn);
+    REQUIRE(openAndWait(*runtime.account) == UserDataOpenResult::Opened);
+    REQUIRE(runtime.account->currentSession());
+    const auto userA = runtime.account->currentSession()->userDataId;
+    const std::string userB = userA != "00000000-0000-4000-8000-000000000001"
+        ? "00000000-0000-4000-8000-000000000001" : "00000000-0000-4000-8000-000000000002";
     REQUIRE(runtime.directory->isCameraDirectoryReady());
     runtime.directory->addCameras({cameraA});
     const auto sessionA = runtime.account->currentSession();
@@ -197,7 +185,7 @@ TEST_CASE("CameraDirectoryService reloads isolated SQLite directories on login",
         {{diskOnlyId, "SQLite only", 0, 0, 7}}));
     CHECK_FALSE(runtime.directory->getCamera(diskOnlyId));
 
-    REQUIRE(runtime.account->logout() == LogoutResult::SignedOut);
+    REQUIRE(runtime.account->closeUserSession() == UserSessionCloseResult::Closed);
     CHECK_FALSE(runtime.directory->isCameraDirectoryReady());
     CHECK(runtime.directory->getCameras().empty());
     CHECK_FALSE(runtime.directory->getCamera(cameraId));
@@ -205,7 +193,7 @@ TEST_CASE("CameraDirectoryService reloads isolated SQLite directories on login",
     CHECK(runtime.directory->getCameras().empty());
     CHECK(observer->addedCount == 1);
 
-    REQUIRE(loginAndWait(*runtime.account, *userB, false) == LoginResult::SignedIn);
+    REQUIRE(openSeededGuest(*runtime.account, *runtime.warehouse, *runtime.clientInfo, userB) == UserDataOpenResult::Opened);
     REQUIRE(runtime.directory->isCameraDirectoryReady());
     CHECK(runtime.directory->getCameras().empty());
     runtime.directory->addCameras({cameraB});
@@ -220,8 +208,8 @@ TEST_CASE("CameraDirectoryService reloads isolated SQLite directories on login",
     CHECK(savedB->getDisplayName() == "Camera B");
     CHECK_FALSE(runtime.directory->getCamera(diskOnlyId));
 
-    REQUIRE(runtime.account->logout() == LogoutResult::SignedOut);
-    REQUIRE(loginAndWait(*runtime.account, *userA, false) == LoginResult::SignedIn);
+    REQUIRE(runtime.account->closeUserSession() == UserSessionCloseResult::Closed);
+    REQUIRE(openSeededGuest(*runtime.account, *runtime.warehouse, *runtime.clientInfo, userA) == UserDataOpenResult::Opened);
     REQUIRE(runtime.directory->isCameraDirectoryReady());
     const auto savedA = runtime.directory->getCamera(cameraId);
     REQUIRE(savedA);
@@ -274,7 +262,7 @@ TEST_CASE("CameraDirectoryService drops reads from a previous session of the sam
     account->publishSession("first");
     directory->initComponent();
     REQUIRE(pendingCameraReads.size() == 1);
-    REQUIRE(account->logout() == LogoutResult::SignedOut);
+    REQUIRE(account->closeUserSession() == UserSessionCloseResult::Closed);
     directory->addCameras({std::make_shared<TestCamera>("signed-out", "Signed out", media::LocalCameraSource{})});
     CHECK(directory->getCameras().empty());
     CHECK(observer->addedCount == 0);

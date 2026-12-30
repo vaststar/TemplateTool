@@ -58,8 +58,8 @@ public:
     // ===== Lifecycle =====
     void activate();
     bool deactivate();
-    void onUserSessionReady(const UserSession& session);
-    void onUserSessionEnded(const UserSession& session);
+    void onUserSessionOpened(const UserSession& session);
+    void onUserSessionClosed(const UserSession& session);
     void loadCameraDirectory();
     bool isCameraDirectoryReady() const;
 

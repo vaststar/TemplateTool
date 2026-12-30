@@ -2,8 +2,12 @@
 
 #include "NetworkServiceLogger.h"
 #include "NetworkHttpManager.h"
+#include "NetworkCaBundle.h"
 
+#include <ucf/CoreFramework/ICoreFramework.h>
+#include <ucf/services/ClientInfoService/IClientInfoService.h>
 #include <ucf/services/NetworkService/NetworkServiceCreator.h>
+#include <ucf/utilities/FilePathUtils/FilePathUtils.h>
 
 namespace ucf::service{
 /////////////////////////////////////////////////////////////////////////////////////
@@ -16,9 +20,10 @@ public:
     explicit DataPrivate(ucf::framework::ICoreFrameworkWPtr coreFramework);
     ucf::framework::ICoreFrameworkWPtr getCoreFramework() const;
     std::shared_ptr<network::http::INetworkHttpManager> getNetworkHttpManager() const;
+    void loadAdditionalCaBundle();
 private:
     ucf::framework::ICoreFrameworkWPtr mCoreFrameworkWPtr;
-    std::shared_ptr<network::http::INetworkHttpManager> mNetworkHttpManagerPtr;
+    const std::shared_ptr<network::http::NetworkHttpManager> mNetworkHttpManagerPtr;
 };
 
 NetworkService::DataPrivate::DataPrivate(ucf::framework::ICoreFrameworkWPtr coreFramework)
@@ -36,6 +41,23 @@ ucf::framework::ICoreFrameworkWPtr NetworkService::DataPrivate::getCoreFramework
 std::shared_ptr<network::http::INetworkHttpManager> NetworkService::DataPrivate::getNetworkHttpManager() const
 {
     return mNetworkHttpManagerPtr;
+}
+
+void NetworkService::DataPrivate::loadAdditionalCaBundle()
+{
+    const auto core = getCoreFramework().lock();
+    const auto clientInfo = core ? core->getService<IClientInfoService>().lock() : nullptr;
+    if (!clientInfo)
+    {
+        return;
+    }
+
+    const auto appDataRoot = utilities::FilePathUtils::pathFromUtf8(clientInfo->getAppDataStoragePath());
+    if (!appDataRoot.empty())
+    {
+        mNetworkHttpManagerPtr->setAdditionalCaBundle(
+            network::readAdditionalCaBundle(appDataRoot / "shared" / "network" / "ca"));
+    }
 }
 
 /////////////////////////////////////////////////////////////////////////////////////
@@ -74,10 +96,7 @@ network::http::INetworkHttpManagerWPtr NetworkService::getNetworkHttpManager()
 
 void NetworkService::initService()
 {
-    // if (auto coreFramework = mDataPrivate->getCoreFramework().lock())
-    // {
-    //     coreFramework->registerCallback(shared_from_this());
-    // }
+    mDataPrivate->loadAdditionalCaBundle();
 }
 
 void NetworkService::deinitService()

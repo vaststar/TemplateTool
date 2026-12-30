@@ -60,8 +60,8 @@ protected:
     virtual void deinitService() override;
 
 private:
-    void onUserSessionReady(const UserSession& session) override;
-    void onUserSessionEnded(const UserSession& session) override;
+    void onUserSessionOpened(const UserSession& session) override;
+    void onUserSessionClosed(const UserSession& session) override;
 
     // IMiniAppNotificationSink — translation layer from internal Manager events
     // to outward IMiniAppServiceCallback notifications.

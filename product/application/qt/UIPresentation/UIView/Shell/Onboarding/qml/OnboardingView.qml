@@ -8,165 +8,164 @@ UTDialog {
     id: root
     objectName: "OnboardingWindow"
 
-    property OnboardingController controller: OnboardingController {}
-    property bool creatingProfile: false
+    property OnboardingController controller: OnboardingController {
+        restoreAtStartup: root.restoreAtStartup
+    }
+    enum Form { Menu, SignIn, Register }
+    property bool restoreAtStartup: false
+    property bool fromGuest: false
+    property int form: fromGuest ? OnboardingView.SignIn : OnboardingView.Menu
+    readonly property bool registering: form === OnboardingView.Register
 
-    title: qsTr("Sign in")
+    title: controller.restoring ? qsTr("Restoring session") : registering ? qsTr("Register") : form === OnboardingView.SignIn ? qsTr("Sign in") : qsTr("Welcome")
     visible: false
     flags: Qt.Window | Qt.WindowTitleHint | Qt.WindowCloseButtonHint
-    modality: Qt.NonModal
+    modality: fromGuest ? Qt.ApplicationModal : Qt.NonModal
     closeOnEscape: true
     width: 420
     minimumWidth: 360
-    minimumHeight: Math.max(126, form.implicitHeight + 48)
+    minimumHeight: Math.max(126, content.implicitHeight + 48)
     height: minimumHeight
 
-    function closeProfileEditor() {
-        creatingProfile = false
-        profileDisplayName.clear()
-    }
-
-    function selectPreferredProfile() {
-        const index = profilePicker.indexOfValue(root.controller.preferredProfileId)
-        if (index >= 0)
-            profilePicker.currentIndex = index
+    function showForm(selection) {
+        root.form = selection
+        passwordField.clear()
+        root.controller.clearMessage()
     }
 
     Connections {
         target: root.controller
-
-        function onPreferredProfileIdChanged() {
-            if (root.controller.preferredProfileId.length > 0) {
-                root.closeProfileEditor()
-                Qt.callLater(root.selectPreferredProfile)
-            }
-        }
-
-        function onLoginFormReset() {
-            root.closeProfileEditor()
-            profilePicker.currentIndex = profilePicker.count > 0 ? 0 : -1
-            rememberProfile.checked = false
-        }
-
-        function onShowRequested() { root.show() }
-        function onHideRequested() { root.hide() }
+        function onCloseRequested() { root.close() }
+        function onSignInRequired() { root.showForm(OnboardingView.SignIn) }
     }
 
     ColumnLayout {
-        id: signInProgress
-        anchors.centerIn: parent
-        visible: !root.controller.loginRequired
-        spacing: 12
-
-        UTBusyIndicator {
-            objectName: "onboardingBusyIndicator"
-            Layout.alignment: Qt.AlignHCenter
-            running: root.visible && signInProgress.visible
-        }
-
-        UTText {
-            objectName: "onboardingStatusText"
-            Layout.alignment: Qt.AlignHCenter
-            text: root.controller.signInStarted ? qsTr("Signing in…") : qsTr("Checking sign-in status…")
-        }
-    }
-
-    ColumnLayout {
-        id: form
-        visible: root.controller.loginRequired
+        id: content
         anchors.fill: parent
         anchors.margins: 24
         spacing: 14
 
-        UTText {
-            id: profileLabel
-            Layout.fillWidth: true
-            text: profilePicker.count > 0 ? qsTr("Local profile") : qsTr("Create a local profile to continue.")
-            wrapMode: Text.WordWrap
-        }
-
-        UTComboBox {
-            id: profilePicker
-            objectName: "localProfilePicker"
-            Accessible.name: profileLabel.text
-            Layout.fillWidth: true
-            visible: count > 0
-            enabled: !root.creatingProfile
-            model: root.controller.profiles
-            textRole: "label"
-            textFormat: Text.PlainText
-            valueRole: "userId"
-        }
-
-        UTCheckBox {
-            id: rememberProfile
-            objectName: "rememberLocalProfileCheckBox"
-            text: qsTr("Remember this profile")
-            checked: false
-            enabled: !root.creatingProfile && profilePicker.currentIndex >= 0
-        }
-
-        UTTextField {
-            id: profileDisplayName
-            objectName: "profileDisplayNameField"
-            Accessible.name: placeholderText
-            Layout.fillWidth: true
-            visible: root.creatingProfile
-            placeholderText: qsTr("Display name (optional)")
-            onAccepted: root.controller.createLocalProfile(text)
+        UTBusyIndicator {
+            Layout.alignment: Qt.AlignHCenter
+            visible: root.controller.opening
+            running: visible && root.visible
         }
 
         UTText {
             Layout.fillWidth: true
-            visible: root.controller.message.length > 0
+            visible: root.controller.opening
+            text: root.controller.restoring ? qsTr("Restoring your previous session…")
+                : root.controller.authenticating ? qsTr("Contacting the account service…") : qsTr("Opening local data…")
+            horizontalAlignment: Text.AlignHCenter
+        }
+
+        UTText {
+            objectName: "userDataOpenError"
+            Layout.fillWidth: true
+            visible: !root.controller.opening && root.controller.message.length > 0
             text: root.controller.message
             wrapMode: Text.WordWrap
             colorEnum: UIColorToken.Content_Secondary_Text
         }
 
-        RowLayout {
+        ColumnLayout {
+            visible: !root.controller.opening && root.form === OnboardingView.Menu
             Layout.alignment: Qt.AlignRight
             spacing: 8
 
             UTButton {
-                objectName: "createLocalProfileButton"
-                text: qsTr("Create profile")
-                appearance: UTButton.Secondary
-                visible: !root.creatingProfile
-                focus: visible && !signIn.enabled
-                onClicked: {
-                    root.controller.clearMessage()
-                    root.creatingProfile = true
-                    profileDisplayName.forceActiveFocus()
-                }
+                objectName: "enterGuestButton"
+                Layout.fillWidth: true
+                text: qsTr("Continue without signing in")
+                visible: !root.fromGuest
+                focus: visible
+                onClicked: root.controller.enterGuest()
             }
 
             UTButton {
-                objectName: "cancelCreateProfileButton"
-                text: qsTr("Cancel")
-                appearance: UTButton.Secondary
-                visible: root.creatingProfile
-                onClicked: {
-                    root.closeProfileEditor()
-                    root.controller.clearMessage()
-                }
+                objectName: "returnToActiveSessionButton"
+                Layout.fillWidth: true
+                text: qsTr("Return to the app")
+                visible: root.fromGuest
+                onClicked: root.close()
             }
 
             UTButton {
-                objectName: "confirmCreateProfileButton"
-                text: qsTr("Create profile")
-                visible: root.creatingProfile
-                onClicked: root.controller.createLocalProfile(profileDisplayName.text)
-            }
-
-            UTButton {
-                id: signIn
-                objectName: "localLoginButton"
+                objectName: "showRemoteSignInButton"
+                Layout.fillWidth: true
                 text: qsTr("Sign in")
-                visible: !root.creatingProfile
-                enabled: profilePicker.currentIndex >= 0
-                focus: visible && enabled
-                onClicked: root.controller.login(profilePicker.currentValue, rememberProfile.checked)
+                onClicked: root.showForm(OnboardingView.SignIn)
+            }
+
+            UTButton {
+                objectName: "showRemoteRegisterButton"
+                Layout.fillWidth: true
+                text: qsTr("Register")
+                onClicked: root.showForm(OnboardingView.Register)
+            }
+        }
+
+        ColumnLayout {
+            visible: !root.controller.opening && root.form !== OnboardingView.Menu
+            Layout.fillWidth: true
+            spacing: 8
+
+            UTTextField {
+                id: emailField
+                objectName: "remoteEmailField"
+                Layout.fillWidth: true
+                placeholderText: qsTr("Email")
+                Accessible.name: placeholderText
+                inputMethodHints: Qt.ImhEmailCharactersOnly | Qt.ImhNoAutoUppercase
+                onAccepted: passwordField.forceActiveFocus()
+            }
+
+            UTTextField {
+                id: passwordField
+                objectName: "remotePasswordField"
+                Layout.fillWidth: true
+                placeholderText: qsTr("Password")
+                Accessible.name: placeholderText
+                echoMode: TextInput.Password
+                onAccepted: submitButton.submit()
+            }
+
+            UTTextField {
+                id: displayNameField
+                Layout.fillWidth: true
+                visible: root.registering
+                placeholderText: qsTr("Display name (optional)")
+                Accessible.name: placeholderText
+                onAccepted: submitButton.submit()
+            }
+
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                spacing: 8
+
+                UTButton {
+                    objectName: "remoteFormBackButton"
+                    text: qsTr("Back")
+                    appearance: UTButton.Secondary
+                    onClicked: root.showForm(OnboardingView.Menu)
+                }
+
+                UTButton {
+                    id: submitButton
+                    objectName: "submitRemoteAccountButton"
+                    text: root.registering ? qsTr("Register") : qsTr("Sign in")
+                    enabled: emailField.text.trim().length > 0 && passwordField.text.length > 0
+
+                    function submit() {
+                        if (enabled) {
+                            root.controller.submitRemoteSignIn(root.registering, emailField.text, passwordField.text,
+                                                                 displayNameField.text)
+                            passwordField.clear()
+                        }
+                    }
+
+                    onClicked: submit()
+                }
             }
         }
     }

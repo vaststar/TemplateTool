@@ -115,7 +115,7 @@ Deploy `libcurl.dll` and the matching OpenSSL DLLs together. The app enables
 libcurl's native Windows CA store support for certificate verification.
 
 ### macOS
-The library's `LC_ID_DYLIB` is set to `@rpath/libcurl.dylib`. Ensure your application's RPATH includes the library directory. The current macOS dylibs use the OS-provided PEM bundle at `/etc/ssl/cert.pem`. libcurl verifies certificates against roots in that bundle.
+The library's `LC_ID_DYLIB` is set to `@rpath/libcurl.dylib`. Ensure your application's RPATH includes the library directory. The macOS workflow builds libcurl with `USE_APPLE_SECTRUST=ON` and uses macOS trust settings for default TLS verification.
 
 ### Linux / Android
 The library's RPATH is set to `$ORIGIN`. Place the `.so` file in the same directory as your executable.

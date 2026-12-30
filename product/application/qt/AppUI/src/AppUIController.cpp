@@ -1,5 +1,6 @@
 #include "AppUIController.h"
 
+#include <commonhead/viewmodels/AccountViewModel/IAccountViewModel.h>
 #include <commonhead/viewmodels/AppUIViewModel/IAppUIViewModel.h>
 #include <commonhead/viewmodels/ClientInfoViewModel/IClientInfoViewModel.h>
 #include <commonhead/viewmodels/ClientInfoViewModel/ClientInfoModel.h>
@@ -26,6 +27,7 @@
 
 #include "LoggerDefine.h"
 #include "UIWindowUtilities/WindowGeometry.h"
+#include <UIViewModelSignalBridge/emitters/AccountViewModelEmitter.h>
 #include <UIViewModelSignalBridge/emitters/AppUIViewModelEmitter.h>
 #include "UIIPCServerHelper.h"
 #include "UIStabilityMonitor.h"
@@ -63,7 +65,8 @@ void AppUIController::start(QPointer<AppContext> appContext)
 void AppUIController::init()
 {
     auto appContext = getAppContext();
-    listenUIEvents<UIAccountSignedInEvent>();
+    listenUIEvents<UIUserSessionOpenedEvent, UIUserSessionCloseRequestedEvent, UIRemoteSignInRequestedEvent>();
+    mAccountViewModel = getViewModelFactory()->createAccountViewModelInstance();
 
     // Create ViewModel and connect signals
     mAppUIViewModel = getViewModelFactory()->createAppUIViewModelInstance();
@@ -109,7 +112,7 @@ void AppUIController::onAppConfigInitialized()
         "AppUIController application configuration processing finished, address: "
         << this);
 
-    showOnboardingView();
+    showOnboardingView(OnboardingEntry::Startup);
 }
 
 void AppUIController::onAppConfigInitializationFailed(const QString& reason)
@@ -120,17 +123,51 @@ void AppUIController::onAppConfigInitializationFailed(const QString& reason)
 
 bool AppUIController::event(QEvent* event)
 {
-    if (event->type() == UIAccountSignedInEvent::eventType())
+    if (event->type() == UIUserSessionOpenedEvent::eventType())
     {
         showMainWindow();
+        return true;
+    }
+    if (event->type() == UIRemoteSignInRequestedEvent::eventType())
+    {
+        const auto account = mAccountViewModel ? mAccountViewModel->currentAccount() : std::nullopt;
+        if (account && account->isGuest)
+        {
+            showOnboardingView(OnboardingEntry::GuestSignIn);
+        }
+        return true;
+    }
+    if (event->type() == UIUserSessionCloseRequestedEvent::eventType())
+    {
+        closeUserSession();
         return true;
     }
     return UIViewController::event(event);
 }
 
-void AppUIController::showOnboardingView()
+void AppUIController::closeUserSession()
 {
-    auto window = getViewFactory()->createQmlWindow(kOnboardingViewQml);
+    using commonHead::viewModels::UserSessionCloseResult;
+    using Result = UIUserSessionCloseFinishedEvent::Result;
+    const auto result = mAccountViewModel ? mAccountViewModel->closeUserSession() : UserSessionCloseResult::Failed;
+    if (result != UserSessionCloseResult::Closed)
+    {
+        sendUIEvent<UIUserSessionCloseFinishedEvent>(result == UserSessionCloseResult::Busy ? Result::Busy : Result::Failed);
+        return;
+    }
+
+    showOnboardingView(OnboardingEntry::Welcome);
+    sendUIEvent<UIUserSessionCloseFinishedEvent>(Result::Closed);
+}
+
+void AppUIController::showOnboardingView(OnboardingEntry entry)
+{
+    const bool restoreAtStartup = entry == OnboardingEntry::Startup && mAccountViewModel;
+    const QVariantMap initialProperties{
+        {QStringLiteral("restoreAtStartup"), restoreAtStartup},
+        {QStringLiteral("fromGuest"), entry == OnboardingEntry::GuestSignIn},
+    };
+    auto window = getViewFactory()->createQmlWindow(kOnboardingViewQml, initialProperties);
     auto* controller = UIUtilities::QmlWindowPropertyResolver::resolveObjectAs<UIViewController>(
         window, "controller");
     if (!controller)
@@ -141,11 +178,27 @@ void AppUIController::showOnboardingView()
         return;
     }
 
-    window->QObject::setParent(this);
     setupController(controller);
     UIUtilities::WindowGeometry::clampIntoScreen(window.data());
     UIUtilities::WindowGeometry::centerOnScreen(window.data());
     window->show();
+    if (restoreAtStartup)
+    {
+        using commonHead::viewModels::UserDataOpenResult;
+        using UIViewModelSignalBridge::AccountViewModelEmitter;
+        const auto emitter = AccountViewModelEmitter::create();
+        connect(emitter.get(), &AccountViewModelEmitter::signals_onUserDataOpenFinished, this,
+                [this](UserDataOpenResult result) {
+                    if (result == UserDataOpenResult::Opened)
+                    {
+                        showMainWindow();
+                    }
+                    sendUIEvent<UIStartupSessionFinishedEvent>(result);
+                }, Qt::QueuedConnection);
+        mAccountViewModel->restoreLastSession([emitter](UserDataOpenResult result) {
+            emit emitter->signals_onUserDataOpenFinished(result);
+        });
+    }
 }
 
 void AppUIController::applyConfiguredLanguage()

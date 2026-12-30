@@ -47,6 +47,7 @@ public:
     // ===== Startup =====
     [[nodiscard]] std::optional<std::string> openSharedDatabase(const std::filesystem::path& appDataRoot) const;
     void loadSharedDatabaseSettings(const std::string& dbId);
+    [[nodiscard]] std::optional<std::string> getSharedDatabaseId() const;
 
 private:
     void bindDatabase(const std::string& dbId);

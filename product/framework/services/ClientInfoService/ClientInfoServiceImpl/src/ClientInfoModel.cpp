@@ -59,6 +59,11 @@ std::optional<std::string> ClientInfoModel::openSharedDatabase(const std::filesy
     return mDBAccess->openSharedDatabase(appDataRoot);
 }
 
+std::optional<std::string> ClientInfoModel::getSharedDatabaseId() const
+{
+    return mDBAccess->getSharedDatabaseId();
+}
+
 void ClientInfoModel::loadSharedDatabaseSettings(const std::string& dbId)
 {
     bindDatabase(dbId);

@@ -3,32 +3,52 @@
 #include <UIEventBus/UIEvent.h>
 #include <UIEvents/UIEventsExport.h>
 
-class UIEvents_EXPORT UIAccountSignedInEvent final : public UIManager::UIEvent<UIAccountSignedInEvent>
+namespace commonHead::viewModels {
+enum class UserDataOpenResult;
+}
+
+class UIEvents_EXPORT UIStartupSessionFinishedEvent final : public UIManager::UIEvent<UIStartupSessionFinishedEvent>
 {
 public:
-    UIAccountSignedInEvent();
+    explicit UIStartupSessionFinishedEvent(commonHead::viewModels::UserDataOpenResult outcome);
+    static QEvent::Type eventType();
+
+    const commonHead::viewModels::UserDataOpenResult result;
+};
+
+class UIEvents_EXPORT UIUserSessionOpenedEvent final : public UIManager::UIEvent<UIUserSessionOpenedEvent>
+{
+public:
+    UIUserSessionOpenedEvent();
     static QEvent::Type eventType();
 };
 
-class UIEvents_EXPORT UIAccountSignOutRequestedEvent final : public UIManager::UIEvent<UIAccountSignOutRequestedEvent>
+class UIEvents_EXPORT UIUserSessionCloseRequestedEvent final : public UIManager::UIEvent<UIUserSessionCloseRequestedEvent>
 {
 public:
-    UIAccountSignOutRequestedEvent();
+    UIUserSessionCloseRequestedEvent();
     static QEvent::Type eventType();
 };
 
-class UIEvents_EXPORT UIAccountSignOutFinishedEvent final : public UIManager::UIEvent<UIAccountSignOutFinishedEvent>
+class UIEvents_EXPORT UIUserSessionCloseFinishedEvent final : public UIManager::UIEvent<UIUserSessionCloseFinishedEvent>
 {
 public:
     enum class Result
     {
-        SignedOut,
+        Closed,
         Busy,
         Failed
     };
 
-    explicit UIAccountSignOutFinishedEvent(Result outcome);
+    explicit UIUserSessionCloseFinishedEvent(Result outcome);
     static QEvent::Type eventType();
 
     const Result result;
+};
+
+class UIEvents_EXPORT UIRemoteSignInRequestedEvent final : public UIManager::UIEvent<UIRemoteSignInRequestedEvent>
+{
+public:
+    UIRemoteSignInRequestedEvent();
+    static QEvent::Type eventType();
 };

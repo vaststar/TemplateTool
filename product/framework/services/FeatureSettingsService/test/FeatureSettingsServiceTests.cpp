@@ -18,13 +18,14 @@
 #include <ucf/services/FeatureSettingsService/FeatureSettingsServiceCreator.h>
 #include <ucf/services/FeatureSettingsService/IFeatureSettingsService.h>
 
-#include "AccountTestLogin.h"
+#include "AccountTestUserData.h"
 #include "AccountTestStorage.h"
 
 namespace {
 
 using namespace ucf::service;
-using ucf::service::test::loginAndWait;
+using ucf::service::test::openAndWait;
+using ucf::service::test::openSeededGuest;
 
 struct Settings
 {
@@ -116,11 +117,6 @@ TEST_CASE("FeatureSettingsService reloads isolated screenshot and recording sett
     CHECK(observer->readySettings.empty());
     checkSettings(readSettings(*runtime.settings), {});
 
-    const auto userA = runtime.account->createProfile();
-    const auto userB = runtime.account->createProfile();
-    REQUIRE(userA);
-    REQUIRE(userB);
-
     const Settings settingsA{
         {"screenshots-a", "jpg", 68, 4, false},
         {"recordings-a", "webm", 60, true, false, "mic-a", "system-a"}
@@ -133,27 +129,31 @@ TEST_CASE("FeatureSettingsService reloads isolated screenshot and recording sett
     CHECK_FALSE(runtime.settings->updateScreenshotSettings(settingsA.screenshot));
     CHECK_FALSE(runtime.settings->updateRecordingSettings(settingsA.recording));
 
-    REQUIRE(loginAndWait(*runtime.account, *userA, false) == LoginResult::SignedIn);
+    REQUIRE(openAndWait(*runtime.account) == UserDataOpenResult::Opened);
+    REQUIRE(runtime.account->currentSession());
+    const auto userA = runtime.account->currentSession()->userDataId;
+    const std::string userB = userA != "00000000-0000-4000-8000-000000000001"
+        ? "00000000-0000-4000-8000-000000000001" : "00000000-0000-4000-8000-000000000002";
     REQUIRE(observer->readySettings.size() == 1);
     checkSettings(observer->readySettings.back(), {});
     REQUIRE(runtime.settings->updateScreenshotSettings(settingsA.screenshot));
     REQUIRE(runtime.settings->updateRecordingSettings(settingsA.recording));
 
-    REQUIRE(runtime.account->logout() == LogoutResult::SignedOut);
+    REQUIRE(runtime.account->closeUserSession() == UserSessionCloseResult::Closed);
     CHECK_FALSE(runtime.settings->updateScreenshotSettings(settingsB.screenshot));
     CHECK_FALSE(runtime.settings->updateRecordingSettings(settingsB.recording));
     checkSettings(readSettings(*runtime.settings), {});
     CHECK(observer->readySettings.size() == 1);
 
-    REQUIRE(loginAndWait(*runtime.account, *userB, false) == LoginResult::SignedIn);
+    REQUIRE(openSeededGuest(*runtime.account, *runtime.warehouse, *runtime.clientInfo, userB) == UserDataOpenResult::Opened);
     REQUIRE(observer->readySettings.size() == 2);
     checkSettings(observer->readySettings.back(), {});
     REQUIRE(runtime.settings->updateScreenshotSettings(settingsB.screenshot));
     REQUIRE(runtime.settings->updateRecordingSettings(settingsB.recording));
     checkSettings(readSettings(*runtime.settings), settingsB);
-    REQUIRE(runtime.account->logout() == LogoutResult::SignedOut);
+    REQUIRE(runtime.account->closeUserSession() == UserSessionCloseResult::Closed);
 
-    REQUIRE(loginAndWait(*runtime.account, *userA, false) == LoginResult::SignedIn);
+    REQUIRE(openSeededGuest(*runtime.account, *runtime.warehouse, *runtime.clientInfo, userA) == UserDataOpenResult::Opened);
     REQUIRE(observer->readySettings.size() == 3);
     checkSettings(observer->readySettings.back(), settingsA);
 
@@ -168,16 +168,16 @@ TEST_CASE("FeatureSettingsService reloads isolated screenshot and recording sett
         {{RecordingSettingsTable::SettingsIdentifierField, "default", model::DBOperatorType::Equal}}) == 1);
     checkSettings(readSettings(*runtime.settings), settingsA);
 
-    REQUIRE(runtime.account->logout() == LogoutResult::SignedOut);
-    REQUIRE(loginAndWait(*runtime.account, *userA, false) == LoginResult::SignedIn);
+    REQUIRE(runtime.account->closeUserSession() == UserSessionCloseResult::Closed);
+    REQUIRE(openSeededGuest(*runtime.account, *runtime.warehouse, *runtime.clientInfo, userA) == UserDataOpenResult::Opened);
     REQUIRE(observer->readySettings.size() == 4);
     auto persistedA = settingsA;
     persistedA.screenshot.jpegQuality = 73;
     persistedA.recording.framesPerSecond = 30;
     checkSettings(observer->readySettings.back(), persistedA);
 
-    REQUIRE(runtime.account->logout() == LogoutResult::SignedOut);
-    REQUIRE(loginAndWait(*runtime.account, *userB, false) == LoginResult::SignedIn);
+    REQUIRE(runtime.account->closeUserSession() == UserSessionCloseResult::Closed);
+    REQUIRE(openSeededGuest(*runtime.account, *runtime.warehouse, *runtime.clientInfo, userB) == UserDataOpenResult::Opened);
     REQUIRE(observer->readySettings.size() == 5);
     checkSettings(observer->readySettings.back(), settingsB);
 }

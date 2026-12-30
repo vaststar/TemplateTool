@@ -30,8 +30,6 @@ private:
     QString getQRCPrefixPath() const;
     QString generateQmlResourcePath(const QString& qmlResource) const;
 
-    // Wires the window's closing -> deleteLater handler. Does NOT touch
-    // transient parent and does NOT touch window position.
     void installCloseHandler(QQuickWindow* window);
 
     const QPointer<UIAppCore::UIQmlEngine> mQmlEngine;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <string>
 #include <ucf/services/NetworkService/http/INetworkHttpManager.h>
 
 namespace ucf::infrastructure::network::http
@@ -21,6 +22,8 @@ public:
     NetworkHttpManager(NetworkHttpManager&&) = delete;
     NetworkHttpManager& operator=(const NetworkHttpManager&) = delete;
     NetworkHttpManager& operator=(NetworkHttpManager&&) = delete;
+
+    void setAdditionalCaBundle(std::string pem);
 public:
     virtual void sendHttpRestRequest(const ucf::service::network::http::HttpRestRequest& restRequest, const HttpRestResponseCallbackFunc& restResponseCallback, const std::source_location location = std::source_location::current()) override;
     virtual void sendHttpRawRequest(const ucf::service::network::http::HttpRawRequest& rawRequest, const ucf::service::network::http::HttpRawResponseCallbackFunc& rawResponseCallback, const std::source_location location = std::source_location::current()) override;

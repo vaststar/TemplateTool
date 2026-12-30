@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <string>
 #include <ucf/infrastructure/NetworkClient/NetworkModelTypes/http/NetworkHttpTypes.h>
 
 namespace ucf::infrastructure::network::http{
@@ -19,6 +20,7 @@ public:
     virtual ~INetworkHttpHandler() = default;
 public:
     virtual const ucf::infrastructure::network::http::NetworkHttpRequest& getHttpRequest() const = 0;
+    virtual void setCaBundlePem(std::string pem) = 0;
     virtual void setResponseHeader(int statusCode, const ucf::infrastructure::network::http::NetworkHttpHeaders& headers, std::optional<ucf::infrastructure::network::http::ResponseErrorStruct> errorData) = 0;
     virtual void appendResponseBody(const ucf::infrastructure::network::http::ByteBuffer& buffer, bool isFinished) = 0;
     virtual void completeResponse(const ucf::infrastructure::network::http::HttpResponseMetrics& metrics) = 0;

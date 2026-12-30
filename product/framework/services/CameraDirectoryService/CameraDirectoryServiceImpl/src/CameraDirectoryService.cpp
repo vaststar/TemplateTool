@@ -93,7 +93,7 @@ void CameraDirectoryService::initService()
             accountService->registerCallback(self);
             if (const auto session = accountService->currentSession())
             {
-                onUserSessionReady(*session);
+                onUserSessionOpened(*session);
             }
         }
         else
@@ -144,14 +144,14 @@ void CameraDirectoryService::onCoreFrameworkExit()
     SERVICE_LOG_DEBUG("CoreFramework exit notification received");
 }
 
-void CameraDirectoryService::onUserSessionReady(const UserSession& session)
+void CameraDirectoryService::onUserSessionOpened(const UserSession& session)
 {
-    mDataPrivate->getManager().onUserSessionReady(session);
+    mDataPrivate->getManager().onUserSessionOpened(session);
 }
 
-void CameraDirectoryService::onUserSessionEnded(const UserSession& session)
+void CameraDirectoryService::onUserSessionClosed(const UserSession& session)
 {
-    mDataPrivate->getManager().onUserSessionEnded(session);
+    mDataPrivate->getManager().onUserSessionClosed(session);
 }
 
 // ===== Read =====

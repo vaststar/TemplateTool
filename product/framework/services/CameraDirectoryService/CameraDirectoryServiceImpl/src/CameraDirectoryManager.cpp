@@ -14,7 +14,7 @@ namespace {
 
 bool sameSession(const UserSession& left, const UserSession& right)
 {
-    return left.sessionId == right.sessionId && left.userId == right.userId && left.dbId == right.dbId;
+    return left.sessionId == right.sessionId && left.userDataId == right.userDataId && left.dbId == right.dbId;
 }
 
 } // namespace
@@ -38,7 +38,7 @@ auto CameraDirectoryManager::readDirectory(Method method, const Args&... args) c
     std::scoped_lock lock(mMutex);
     if (const auto directory = selectedDirectoryLocked())
     {
-        return ((*mCameraDirectoryModel).*method)(directory->userId, args...);
+        return ((*mCameraDirectoryModel).*method)(directory->userDataId, args...);
     }
     return Result{};
 }
@@ -58,7 +58,7 @@ auto CameraDirectoryManager::writeDirectory(Method method, Notification notifica
             return accepted;
         }
         session = *directory;
-        accepted = ((*mCameraDirectoryModel).*method)(session.userId, session.dbId, arg);
+        accepted = ((*mCameraDirectoryModel).*method)(session.userDataId, session.dbId, arg);
     }
     if (!accepted.empty() && isSelected(session))
     {
@@ -164,7 +164,7 @@ void CameraDirectoryManager::clearDirectoryLocked()
 {
     if (mSession)
     {
-        mCameraDirectoryModel->eraseDirectory(mSession->userId);
+        mCameraDirectoryModel->eraseDirectory(mSession->userDataId);
         mSession.reset();
     }
     mLoadStage = LoadStage::Uninit;
@@ -197,12 +197,12 @@ bool CameraDirectoryManager::isSelected(const UserSession& session) const
     return selected && sameSession(*selected, session);
 }
 
-void CameraDirectoryManager::onUserSessionReady(const UserSession& session)
+void CameraDirectoryManager::onUserSessionOpened(const UserSession& session)
 {
     {
         std::scoped_lock lock(mMutex);
         if (!mAccountCallbacksEnabled || mSession ||
-            session.userId.empty() || session.sessionId.empty() || session.dbId.empty())
+            session.userDataId.empty() || session.sessionId.empty() || session.dbId.empty())
         {
             return;
         }
@@ -217,7 +217,7 @@ void CameraDirectoryManager::onUserSessionReady(const UserSession& session)
     loadCameraDirectory();
 }
 
-void CameraDirectoryManager::onUserSessionEnded(const UserSession& session)
+void CameraDirectoryManager::onUserSessionClosed(const UserSession& session)
 {
     {
         std::scoped_lock lock(mMutex);
@@ -257,7 +257,7 @@ void CameraDirectoryManager::loadCameraDirectory()
                     {
                         return;
                     }
-                    self->mCameraDirectoryModel->mergeLoadedDirectory(directory.userId, loaded);
+                    self->mCameraDirectoryModel->mergeLoadedDirectory(directory.userDataId, loaded);
                     self->mLoadStage = LoadStage::Ready;
                 }
                 if (self->isSelected(directory))

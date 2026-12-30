@@ -1,21 +1,19 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <string>
-#include <vector>
 
 #include <ucf/CoreFramework/ICoreFramework.h>
 #include <ucf/services/AccountService/AccountTypes.h>
+#include <ucf/utilities/ThreadPoolUtils/ThreadPoolWrapper.h>
 
-namespace ucf::utilities {
-class ThreadPoolWrapper;
-}
+#include "AccountModel.h"
+#include "RemoteAuthSession.h"
 
 namespace ucf::service {
 
-class AccountModel;
 class IAccountNotificationSink;
 
 class AccountManager final : public std::enable_shared_from_this<AccountManager>
@@ -23,65 +21,46 @@ class AccountManager final : public std::enable_shared_from_this<AccountManager>
 public:
     explicit AccountManager(framework::ICoreFrameworkWPtr coreFramework);
     ~AccountManager();
-    AccountManager(const AccountManager&) = delete;
-    AccountManager& operator=(const AccountManager&) = delete;
 
-    void bindSharedDatabase(const std::string& dbId);
     void setNotificationSink(std::weak_ptr<IAccountNotificationSink> sink);
-    void updateCurrentDisplayName(const std::optional<std::string>& displayName,
-                                  const std::string& requestId);
-    void tryAutoLogin();
-    void stopLoginWorker();
-    [[nodiscard]] std::vector<AccountInfo> listAccounts() const;
-    [[nodiscard]] std::optional<AccountInfo> getAccount(const std::string& userId) const;
-    [[nodiscard]] std::optional<std::string> createProfile(const std::optional<std::string>& displayName) const;
-    void login(const std::string& userId, bool remember, const std::string& requestId);
-    [[nodiscard]] LogoutResult logout();
+    void restoreLastSession(UserDataOpenCompletion complete);
+    void enterGuest(UserDataOpenCompletion complete);
+    void signIn(std::string email, std::string password, RemoteSignInCompletion complete);
+    void registerAndSignIn(std::string email, std::string password, std::string displayName, RemoteSignInCompletion complete);
+    [[nodiscard]] UserSessionCloseResult closeUserSession();
     [[nodiscard]] std::optional<UserSession> currentSession() const;
+    void stop();
 
 private:
-    // Keep admission held through session ready and ended notifications.
-    class SessionOperationGuard
-    {
-    public:
-        ~SessionOperationGuard();
-        SessionOperationGuard(SessionOperationGuard&& other) noexcept;
-        SessionOperationGuard(const SessionOperationGuard&) = delete;
-        SessionOperationGuard& operator=(const SessionOperationGuard&) = delete;
-        explicit operator bool() const { return mManager != nullptr; }
-        void release();
+    enum class OpenOperation { Restore, EnterGuest };
 
-    private:
-        friend class AccountManager;
-        explicit SessionOperationGuard(AccountManager* manager) : mManager(manager) {}
-        AccountManager* mManager;
-    };
+    void requestOpen(OpenOperation operation, UserDataOpenCompletion complete);
+    void runOpen(OpenOperation operation, const UserDataOpenCompletion& complete);
+    void startRestore(const UserDataOpenCompletion& complete);
+    void postRestoreResult(const UserDataOpenCompletion& complete, const RestoreTarget& target,
+                           RemoteRestoreOutcome outcome) noexcept;
+    void finishRestore(const UserDataOpenCompletion& complete, const RestoreTarget& target, RemoteRestoreOutcome outcome);
+    void completeOpen(const UserDataOpenCompletion& complete, AccountModel::OpenResult opened) noexcept;
 
-    [[nodiscard]] SessionOperationGuard tryBeginSessionOperation();
-    void endSessionOperation();
-    void activateSession(const UserSession& session);
-    void removeCurrentSession(const std::string& userId);
-
-    [[nodiscard]] std::shared_ptr<IAccountNotificationSink> notificationSink();
-    void runAutoLogin(SessionOperationGuard& guard, const std::shared_ptr<IAccountNotificationSink>& sink);
-    void runManualLogin(const std::string& userId, bool remember, const std::string& requestId,
-                        SessionOperationGuard& guard, const std::shared_ptr<IAccountNotificationSink>& sink);
-    void publishAutoLoginResult(AutoLoginEvent result, const std::shared_ptr<IAccountNotificationSink>& sink);
-    [[nodiscard]] bool verifyManualLogin(const std::string& userId) const;
-    [[nodiscard]] bool verifyAutoLogin(const std::string& userId) const;
-    // Called with session admission held after verification. Restoration leaves the remember preference unchanged.
-    void activateVerifiedSession(const std::string& userId, std::optional<bool> remember,
-                                const std::shared_ptr<IAccountNotificationSink>& sink, LoginResult& result);
+    void requestRemoteSignIn(std::string email, std::string password,
+                             std::optional<std::string> registrationName, RemoteSignInCompletion complete);
+    [[nodiscard]] bool isRemoteSignInActive(std::uint64_t operation) const;
+    void postRemoteSignInResult(std::uint64_t operation, const RemoteSignInCompletion& complete,
+                                RemoteSignInOutcome outcome) noexcept;
+    void finishRemoteSignIn(std::uint64_t operation, const RemoteSignInCompletion& complete, RemoteSignInOutcome outcome);
+    [[nodiscard]] RemoteSignInResult activateRemoteSignIn(RemoteSignInOutcome& outcome);
+    void rememberRemoteSession(const UserDataId& dataId, const adapter::RemoteRefreshToken& token) noexcept;
 
     const std::unique_ptr<AccountModel> mAccountModel;
-    mutable std::mutex mSessionMutex;
-    bool mSessionOperationInProgress = false;
-    std::optional<std::string> mCurrentUserId;
-    std::mutex mLoginMutex;
-    std::weak_ptr<IAccountNotificationSink> mNotificationSink;
-    bool mAcceptingLogin = true;
-    bool mAutoLoginInFlight = false;
-    const std::unique_ptr<utilities::ThreadPoolWrapper> mLoginWorker;
+    const std::unique_ptr<RemoteAuthSession> mRemoteAuthSession;
+    mutable std::mutex mMutex;
+    std::optional<UserSession> mSession;
+    std::weak_ptr<IAccountNotificationSink> mSink;
+    std::optional<std::uint64_t> mRemoteOperation;
+    std::uint64_t mNextRemoteOperation = 0;
+    bool mBusy = false;
+    bool mStopping = false;
+    utilities::ThreadPoolWrapper mWorker;
 };
 
 } // namespace ucf::service

@@ -1,366 +1,513 @@
 #include "AccountManager.h"
 
-#include <exception>
 #include <utility>
 
-#include <ucf/utilities/ThreadPoolUtils/ThreadPoolWrapper.h>
-#include <ucf/utilities/UUIDUtils/UUIDUtils.h>
+#include <ucf/services/DataWarehouseService/IDataWarehouseService.h>
+#include <ucf/utilities/LoggerUtils/LoggerExport.h>
 
 #include "AccountNotificationSink.h"
-#include "AccountModel.h"
 
 namespace ucf::service {
+namespace {
 
-AccountManager::SessionOperationGuard::SessionOperationGuard(SessionOperationGuard&& other) noexcept
-    : mManager(std::exchange(other.mManager, nullptr))
+template <typename Result>
+void deliver(const std::function<void(Result)>& complete, Result result) noexcept
 {
-}
-
-AccountManager::SessionOperationGuard::~SessionOperationGuard()
-{
-    release();
-}
-
-void AccountManager::SessionOperationGuard::release()
-{
-    if (auto* manager = std::exchange(mManager, nullptr))
+    if (complete)
     {
-        manager->endSessionOperation();
+        try { complete(result); } catch (...) {}
     }
 }
 
+} // namespace
+
 AccountManager::AccountManager(framework::ICoreFrameworkWPtr coreFramework)
-    : mAccountModel(std::make_unique<AccountModel>(std::move(coreFramework)))
-    , mLoginWorker(std::make_unique<utilities::ThreadPoolWrapper>(1, "AccountLogin"))
+    : mAccountModel(std::make_unique<AccountModel>(coreFramework))
+    , mRemoteAuthSession(std::make_unique<RemoteAuthSession>(std::move(coreFramework)))
+    , mWorker(1, "AccountUserData")
 {
 }
 
 AccountManager::~AccountManager() = default;
 
-void AccountManager::bindSharedDatabase(const std::string& dbId)
-{
-    static_cast<void>(mAccountModel->bindSharedDatabase(dbId));
-}
-
 void AccountManager::setNotificationSink(std::weak_ptr<IAccountNotificationSink> sink)
 {
-    std::scoped_lock lock(mLoginMutex);
-    mNotificationSink = std::move(sink);
+    std::scoped_lock lock(mMutex);
+    mSink = std::move(sink);
 }
 
-std::shared_ptr<IAccountNotificationSink> AccountManager::notificationSink()
+void AccountManager::restoreLastSession(UserDataOpenCompletion complete)
 {
-    std::scoped_lock lock(mLoginMutex);
-    return mNotificationSink.lock();
+    requestOpen(OpenOperation::Restore, std::move(complete));
 }
 
-void AccountManager::tryAutoLogin()
+void AccountManager::enterGuest(UserDataOpenCompletion complete)
 {
-    std::shared_ptr<IAccountNotificationSink> sink;
-    auto rejection = AutoLoginEvent::Failed;
+    requestOpen(OpenOperation::EnterGuest, std::move(complete));
+}
+
+void AccountManager::signIn(std::string email, std::string password, RemoteSignInCompletion complete)
+{
+    requestRemoteSignIn(std::move(email), std::move(password), std::nullopt, std::move(complete));
+}
+
+void AccountManager::registerAndSignIn(std::string email, std::string password, std::string displayName,
+                                       RemoteSignInCompletion complete)
+{
+    requestRemoteSignIn(std::move(email), std::move(password), std::move(displayName), std::move(complete));
+}
+
+void AccountManager::requestRemoteSignIn(std::string email, std::string password,
+                                         std::optional<std::string> registrationName, RemoteSignInCompletion complete)
+{
+    std::optional<std::uint64_t> operation;
+    auto rejected = RemoteSignInResult::Failed;
     {
-        std::scoped_lock lock(mLoginMutex);
-        if (mAutoLoginInFlight)
+        std::scoped_lock lock(mMutex);
+        if (mBusy)
+        {
+            rejected = RemoteSignInResult::Busy;
+        }
+        else if (mSession && mSession->remoteAccount)
+        {
+            rejected = RemoteSignInResult::AlreadySignedIn;
+        }
+        else if (!mStopping)
+        {
+            operation = ++mNextRemoteOperation;
+            mRemoteOperation = operation;
+            mBusy = true;
+        }
+    }
+    if (!operation)
+    {
+        deliver(complete, rejected);
+        return;
+    }
+
+    const auto weak = weak_from_this();
+    const auto active = [weak, operation = *operation] {
+        const auto self = weak.lock();
+        return self && self->isRemoteSignInActive(operation);
+    };
+    const auto authenticated = [weak, operation = *operation, complete = std::move(complete)](RemoteSignInOutcome outcome) {
+        if (const auto self = weak.lock())
+        {
+            self->postRemoteSignInResult(operation, complete, std::move(outcome));
+        }
+    };
+    try
+    {
+        mRemoteAuthSession->authenticate(std::move(email), std::move(password), std::move(registrationName),
+                                         active, authenticated);
+    }
+    catch (...)
+    {
+        authenticated({RemoteSignInResult::Failed});
+    }
+}
+
+bool AccountManager::isRemoteSignInActive(std::uint64_t operation) const
+{
+    std::scoped_lock lock(mMutex);
+    return !mStopping && mRemoteOperation == operation;
+}
+
+void AccountManager::postRemoteSignInResult(std::uint64_t operation, const RemoteSignInCompletion& complete,
+                                            RemoteSignInOutcome outcome) noexcept
+{
+    const bool registered = outcome.registered;
+    {
+        std::scoped_lock lock(mMutex);
+        if (mStopping || mRemoteOperation != operation)
         {
             return;
         }
-        mAutoLoginInFlight = true;
-        sink = mNotificationSink.lock();
-        if (mAcceptingLogin)
+        try
         {
-            try
+            if (mWorker.submit([self = shared_from_this(), operation, complete, outcome = std::move(outcome)]() mutable {
+                    self->finishRemoteSignIn(operation, complete, std::move(outcome));
+                }))
             {
-                auto guard = tryBeginSessionOperation();
-                if (!guard)
-                {
-                    rejection = AutoLoginEvent::Busy;
-                }
-                else if (mLoginWorker->submit(
-                    [self = shared_from_this(), sink,
-                     guard = std::make_shared<SessionOperationGuard>(std::move(guard))] {
-                        self->runAutoLogin(*guard, sink);
-                    }))
-                {
-                    return;
-                }
-            }
-            catch (...)
-            {
-                // A failed submission leaves the attempt with its default Failed result.
+                return;
             }
         }
-    }
-
-    publishAutoLoginResult(rejection, sink);
-}
-
-void AccountManager::stopLoginWorker()
-{
-    {
-        std::scoped_lock lock(mLoginMutex);
-        mAcceptingLogin = false;
-    }
-    mLoginWorker->shutdown();
-}
-
-void AccountManager::runAutoLogin(
-    SessionOperationGuard& guard, const std::shared_ptr<IAccountNotificationSink>& sink)
-{
-    auto result = AutoLoginEvent::Failed;
-    auto activationResult = LoginResult::Failed;
-    std::exception_ptr error;
-    try
-    {
-        if (currentSession())
+        catch (...)
         {
-            result = AutoLoginEvent::AlreadySignedIn;
+            // The worker did not accept the completion.
         }
-        else if (std::optional<std::string> userId; mAccountModel->loadAutoLoginUserId(userId))
-        {
-            if (!userId)
-            {
-                result = AutoLoginEvent::NoRememberedAccount;
-            }
-            else
-            {
-                if (sink)
-                {
-                    sink->onAutoLoginEvent(AutoLoginEvent::Started);
-                }
-                if (verifyAutoLogin(*userId))
-                {
-                    activateVerifiedSession(*userId, std::nullopt, sink, activationResult);
-                }
-            }
-        }
+        mRemoteOperation.reset();
+        mBusy = false;
     }
-    catch (...)
-    {
-        error = std::current_exception();
-    }
-
-    if (activationResult == LoginResult::SignedIn)
-    {
-        result = AutoLoginEvent::SignedIn;
-    }
-    guard.release();
-    publishAutoLoginResult(result, sink);
-    if (error)
-    {
-        std::rethrow_exception(error);
-    }
+    deliver(complete, registered ? RemoteSignInResult::RegisteredSignInRequired : RemoteSignInResult::Failed);
 }
 
-void AccountManager::publishAutoLoginResult(
-    AutoLoginEvent result, const std::shared_ptr<IAccountNotificationSink>& sink)
+void AccountManager::finishRemoteSignIn(std::uint64_t operation, const RemoteSignInCompletion& complete,
+                                        RemoteSignInOutcome outcome)
 {
-    // Inline requests from terminal observers still belong to this attempt.
-    struct FinishAttempt
-    {
-        std::mutex& mutex;
-        bool& inFlight;
-        ~FinishAttempt()
-        {
-            std::scoped_lock lock(mutex);
-            inFlight = false;
-        }
-    } finish{mLoginMutex, mAutoLoginInFlight};
-
-    if (sink)
-    {
-        sink->onAutoLoginEvent(result);
-    }
-}
-
-AccountManager::SessionOperationGuard AccountManager::tryBeginSessionOperation()
-{
-    std::scoped_lock lock(mSessionMutex);
-    if (mSessionOperationInProgress)
-    {
-        return SessionOperationGuard{nullptr};
-    }
-    mSessionOperationInProgress = true;
-    return SessionOperationGuard{this};
-}
-
-void AccountManager::endSessionOperation()
-{
-    std::scoped_lock lock(mSessionMutex);
-    mSessionOperationInProgress = false;
-}
-
-std::vector<AccountInfo> AccountManager::listAccounts() const
-{
-    return mAccountModel->listAccounts();
-}
-
-std::optional<AccountInfo> AccountManager::getAccount(const std::string& userId) const
-{
-    return mAccountModel->getAccount(userId);
-}
-
-std::optional<std::string> AccountManager::createProfile(const std::optional<std::string>& displayName) const
-{
-    return mAccountModel->createProfile(displayName);
-}
-
-void AccountManager::updateCurrentDisplayName(
-    const std::optional<std::string>& displayName, const std::string& requestId)
-{
-    auto guard = tryBeginSessionOperation();
-    const auto session = guard ? currentSession() : std::nullopt;
-    const bool updated = session && mAccountModel->updateDisplayName(session->userId, displayName);
-
-    guard.release();
-    if (const auto sink = notificationSink())
-    {
-        sink->onDisplayNameUpdateFinished(requestId, updated);
-    }
-}
-
-void AccountManager::login(const std::string& userId, bool remember, const std::string& requestId)
-{
-    std::shared_ptr<IAccountNotificationSink> sink;
-    {
-        std::scoped_lock lock(mLoginMutex);
-        sink = mNotificationSink.lock();
-        if (mAcceptingLogin)
-        {
-            try
-            {
-                auto guard = tryBeginSessionOperation();
-                if (guard && mLoginWorker->submit(
-                    [self = shared_from_this(), sink, userId, remember, requestId,
-                     guard = std::make_shared<SessionOperationGuard>(std::move(guard))] {
-                        self->runManualLogin(userId, remember, requestId, *guard, sink);
-                    }))
-                {
-                    return;
-                }
-            }
-            catch (...)
-            {
-                // Failure to submit the request is reported below.
-            }
-        }
-    }
-
-    if (sink)
-    {
-        sink->onLoginFinished(requestId, LoginResult::Failed);
-    }
-}
-
-void AccountManager::runManualLogin(
-    const std::string& userId, bool remember, const std::string& requestId,
-    SessionOperationGuard& guard, const std::shared_ptr<IAccountNotificationSink>& sink)
-{
-    auto result = LoginResult::Failed;
-    std::exception_ptr error;
-    try
-    {
-        if (!currentSession() && verifyManualLogin(userId))
-        {
-            activateVerifiedSession(userId, remember, sink, result);
-        }
-    }
-    catch (...)
-    {
-        error = std::current_exception();
-    }
-
-    guard.release();
-    if (sink)
-    {
-        sink->onLoginFinished(requestId, result);
-    }
-    if (error)
-    {
-        std::rethrow_exception(error);
-    }
-}
-
-bool AccountManager::verifyManualLogin(const std::string& userId) const
-{
-    // Local manual sign-in only requires a profile. The flag applies to restoration.
-    return mAccountModel->loadLocalProfileRestorePermission(userId).has_value();
-}
-
-void AccountManager::activateVerifiedSession(
-    const std::string& userId, std::optional<bool> remember,
-    const std::shared_ptr<IAccountNotificationSink>& sink, LoginResult& result)
-{
-    UserSession session{userId, utilities::UUIDUtils::generateUUID(), {}};
-    auto dbId = mAccountModel->prepareProfileData(userId);
-    if (!dbId)
+    if (!isRemoteSignInActive(operation))
     {
         return;
     }
-    session.dbId = std::move(*dbId);
-
-    const bool rememberSaved = !remember.has_value() || mAccountModel->saveRememberedAccount(userId, *remember);
-    activateSession(session);
-    // Record the committed result before synchronously notifying subscribers.
-    result = rememberSaved ? LoginResult::SignedIn : LoginResult::SignedInRememberFailed;
-    if (sink)
+    auto result = RemoteSignInResult::Failed;
+    try
     {
-        sink->onUserSessionReady(session);
+        result = activateRemoteSignIn(outcome);
     }
+    catch (...)
+    {
+        // The existing session stays active when preparation fails.
+    }
+    if (outcome.registered && result != RemoteSignInResult::SignedIn)
+    {
+        result = RemoteSignInResult::RegisteredSignInRequired;
+    }
+
+    {
+        std::scoped_lock lock(mMutex);
+        mRemoteOperation.reset();
+        mBusy = false;
+        if (mStopping)
+        {
+            return;
+        }
+    }
+    deliver(complete, result);
 }
 
-LogoutResult AccountManager::logout()
+RemoteSignInResult AccountManager::activateRemoteSignIn(RemoteSignInOutcome& outcome)
 {
-    const auto guard = tryBeginSessionOperation();
-    if (!guard)
+    if (const auto* error = std::get_if<RemoteSignInResult>(&outcome.result))
     {
-        return LogoutResult::Busy;
+        return *error;
     }
-
-    const auto session = currentSession();
+    auto& login = std::get<adapter::RemoteAccountLogin>(outcome.result);
+    RemoteAccountIdentity identity{std::move(login.user.userId), std::move(login.user.displayName)};
+    auto prepared = mAccountModel->prepareRemoteUserData(identity);
+    auto* session = std::get_if<UserSession>(&prepared);
     if (!session)
     {
-        return LogoutResult::NoSession;
+        return RemoteSignInResult::LocalDataUnavailable;
     }
 
-    if (!mAccountModel->saveRememberedAccount(session->userId, false))
+    const auto previous = currentSession();
+    if (previous && previous->dbId == session->dbId)
     {
-        return LogoutResult::RememberUpdateFailed;
+        return RemoteSignInResult::LocalDataUnavailable;
     }
 
-    const auto released = mAccountModel->releaseProfileData(session->userId);
-    if (released != AccountModel::ProfileReleaseResult::Released)
+    session->remoteAccount = std::move(identity);
+    session->remoteOnline = true;
+    const UserSession published = *session;
+    if (previous)
     {
-        return released == AccountModel::ProfileReleaseResult::Busy
-            ? LogoutResult::Busy : LogoutResult::StorageReleaseFailed;
+        const auto closed = mAccountModel->closeUserSession(*previous);
+        if (closed == DbCloseResult::Busy || closed == DbCloseResult::Failed)
+        {
+            static_cast<void>(mAccountModel->closeUserSession(*session));
+            return closed == DbCloseResult::Busy ? RemoteSignInResult::Busy : RemoteSignInResult::LocalDataUnavailable;
+        }
     }
 
-    removeCurrentSession(session->userId);
-    if (const auto sink = notificationSink())
+    rememberRemoteSession(published.userDataId, login.tokens.refreshToken);
+    std::shared_ptr<IAccountNotificationSink> sink;
     {
-        sink->onUserSessionEnded(*session);
+        std::scoped_lock lock(mMutex);
+        mRemoteAuthSession->activate(std::move(login.tokens));
+        mSession = std::move(*session);
+        sink = mSink.lock();
     }
-    return LogoutResult::SignedOut;
+    if (sink)
+    {
+        if (previous)
+        {
+            try { sink->onUserSessionClosed(*previous); } catch (...) {}
+        }
+        try { sink->onUserSessionOpened(published); } catch (...) {}
+    }
+    return RemoteSignInResult::SignedIn;
 }
 
-void AccountManager::activateSession(const UserSession& session)
+void AccountManager::requestOpen(OpenOperation operation, UserDataOpenCompletion complete)
 {
-    auto userId = session.userId;
-    std::scoped_lock lock(mSessionMutex);
-    mAccountModel->storeSession(session);
-    mCurrentUserId = std::move(userId);
+    auto result = UserDataOpenResult::Failed;
+    {
+        std::scoped_lock lock(mMutex);
+        if (mBusy)
+        {
+            result = UserDataOpenResult::Busy;
+        }
+        else if (!mStopping && mSession)
+        {
+            result = UserDataOpenResult::Opened;
+        }
+        else if (!mStopping)
+        {
+            mBusy = true;
+            try
+            {
+                if (mWorker.submit([self = shared_from_this(), operation, complete] {
+                        self->runOpen(operation, complete);
+                    }))
+                {
+                    return;
+                }
+            }
+            catch (...)
+            {
+                // The worker did not accept the operation.
+            }
+            mBusy = false;
+        }
+    }
+    deliver(complete, result);
 }
 
-void AccountManager::removeCurrentSession(const std::string& userId)
+void AccountManager::runOpen(OpenOperation operation, const UserDataOpenCompletion& complete)
 {
-    std::scoped_lock lock(mSessionMutex);
-    mAccountModel->removeSession(userId);
-    mCurrentUserId.reset();
+    try
+    {
+        if (operation == OpenOperation::Restore)
+        {
+            startRestore(complete);
+            return;
+        }
+        completeOpen(complete, mAccountModel->enterGuest());
+    }
+    catch (...)
+    {
+        completeOpen(complete, UserDataOpenResult::Failed);
+    }
+}
+
+void AccountManager::startRestore(const UserDataOpenCompletion& complete)
+{
+    auto last = mAccountModel->lastSession();
+    if (const auto* result = std::get_if<UserDataOpenResult>(&last))
+    {
+        completeOpen(complete, *result);
+        return;
+    }
+    auto target = std::get<RestoreTarget>(std::move(last));
+    if (!target.remoteAccount)
+    {
+        completeOpen(complete, mAccountModel->openSavedSession(target));
+        return;
+    }
+
+    auto credential = std::move(*target.credential);
+    target.credential.reset();
+    mRemoteAuthSession->refresh({std::move(credential.token), std::move(credential.gatewayOrigin)},
+        [weak = weak_from_this(), complete, target = std::move(target)](RemoteRestoreOutcome outcome) {
+            if (const auto self = weak.lock())
+            {
+                self->postRestoreResult(complete, target, std::move(outcome));
+            }
+        });
+}
+
+void AccountManager::postRestoreResult(const UserDataOpenCompletion& complete,
+                                       const RestoreTarget& target, RemoteRestoreOutcome outcome) noexcept
+{
+    try
+    {
+        std::scoped_lock lock(mMutex);
+        if (mStopping)
+        {
+            return;
+        }
+        if (mWorker.submit([self = shared_from_this(), complete, target, outcome = std::move(outcome)]() mutable {
+                self->finishRestore(complete, target, std::move(outcome));
+            }))
+        {
+            return;
+        }
+    }
+    catch (...)
+    {
+    }
+    completeOpen(complete, UserDataOpenResult::Failed);
+}
+
+void AccountManager::finishRestore(const UserDataOpenCompletion& complete,
+                                   const RestoreTarget& target, RemoteRestoreOutcome outcome)
+{
+    {
+        std::scoped_lock lock(mMutex);
+        if (mStopping)
+        {
+            return;
+        }
+    }
+
+    try
+    {
+        if (const auto* error = std::get_if<UserDataOpenResult>(&outcome))
+        {
+            if (*error == UserDataOpenResult::SignInRequired)
+            {
+                static_cast<void>(mAccountModel->saveLastSession({}));
+            }
+            completeOpen(complete, *error);
+            return;
+        }
+
+        if (auto* tokens = std::get_if<adapter::RemoteAccountTokens>(&outcome))
+        {
+            rememberRemoteSession(target.dataId, tokens->refreshToken);
+        }
+
+        auto opened = mAccountModel->openSavedSession(target);
+        if (auto* session = std::get_if<UserSession>(&opened))
+        {
+            if (auto* tokens = std::get_if<adapter::RemoteAccountTokens>(&outcome))
+            {
+                session->remoteOnline = true;
+                mRemoteAuthSession->activate(std::move(*tokens));
+            }
+            else
+            {
+                mRemoteAuthSession->activateOffline(std::get<adapter::RemoteRefreshToken>(std::move(outcome)));
+            }
+        }
+        completeOpen(complete, std::move(opened));
+    }
+    catch (...)
+    {
+        completeOpen(complete, UserDataOpenResult::Failed);
+    }
+}
+
+void AccountManager::completeOpen(const UserDataOpenCompletion& complete,
+                                  AccountModel::OpenResult opened) noexcept
+{
+    auto result = UserDataOpenResult::Opened;
+    if (const auto* error = std::get_if<UserDataOpenResult>(&opened))
+    {
+        result = *error;
+    }
+    else
+    {
+        const auto& session = std::get<UserSession>(opened);
+        try
+        {
+            std::shared_ptr<IAccountNotificationSink> sink;
+            {
+                std::scoped_lock lock(mMutex);
+                mSession = session;
+                sink = mSink.lock();
+            }
+            if (sink)
+            {
+                try { sink->onUserSessionOpened(session); } catch (...) {}
+            }
+        }
+        catch (...)
+        {
+            static_cast<void>(mAccountModel->closeUserSession(session));
+            result = UserDataOpenResult::Failed;
+        }
+    }
+
+    {
+        std::scoped_lock lock(mMutex);
+        mBusy = false;
+    }
+    deliver(complete, result);
+}
+
+void AccountManager::rememberRemoteSession(const UserDataId& dataId, const adapter::RemoteRefreshToken& token) noexcept
+{
+    try
+    {
+        if (mAccountModel->saveLastSession({dataId, SavedRefreshCredential{token.value, token.gatewayOrigin}}))
+        {
+            return;
+        }
+    }
+    catch (...)
+    {
+    }
+    UCF_LOG_WARN("AccountService", "Could not remember the remote session", utilities::kAppLoggerName);
+}
+
+UserSessionCloseResult AccountManager::closeUserSession()
+{
+    std::optional<UserSession> session;
+    std::shared_ptr<IAccountNotificationSink> sink;
+    {
+        std::scoped_lock lock(mMutex);
+        if (mBusy || mStopping)
+        {
+            return UserSessionCloseResult::Busy;
+        }
+        if (!mSession)
+        {
+            return UserSessionCloseResult::NoSession;
+        }
+        session = mSession;
+        sink = mSink.lock();
+        mBusy = true;
+    }
+
+    auto result = UserSessionCloseResult::Failed;
+    try
+    {
+        if (const auto record = mAccountModel->clearLastSession())
+        {
+            switch (mAccountModel->closeUserSession(*session))
+            {
+            case DbCloseResult::Closed:
+            case DbCloseResult::AlreadyClosed:
+                {
+                    std::scoped_lock lock(mMutex);
+                    mSession.reset();
+                }
+                result = UserSessionCloseResult::Closed;
+                mRemoteAuthSession->signOut();
+                if (sink)
+                {
+                    sink->onUserSessionClosed(*session);
+                }
+                break;
+            case DbCloseResult::Busy:
+                result = UserSessionCloseResult::Busy;
+                [[fallthrough]];
+            case DbCloseResult::Failed:
+                if (!mAccountModel->saveLastSession(*record))
+                {
+                    UCF_LOG_WARN("AccountService", "Could not restore the startup record", utilities::kAppLoggerName);
+                }
+                break;
+            }
+        }
+    }
+    catch (...)
+    {
+        // The session stays closed once its database and in-memory state have been released.
+    }
+
+    {
+        std::scoped_lock lock(mMutex);
+        mBusy = false;
+    }
+    return result;
 }
 
 std::optional<UserSession> AccountManager::currentSession() const
 {
-    std::scoped_lock lock(mSessionMutex);
-    return mCurrentUserId ? mAccountModel->sessionForUser(*mCurrentUserId) : std::nullopt;
+    std::scoped_lock lock(mMutex);
+    return mSession;
+}
+
+void AccountManager::stop()
+{
+    {
+        std::scoped_lock lock(mMutex);
+        mStopping = true;
+        mRemoteOperation.reset();
+    }
+    mWorker.shutdown();
 }
 
 } // namespace ucf::service

@@ -36,8 +36,8 @@ using ucf::utilities::SystemUtils;
 
 const auto kAppId = QStringLiteral("test.account-isolation");
 const auto kAppName = QStringLiteral("Account Isolation Test");
-const auto kProfileA = QUuid::createUuid().toString(QUuid::WithoutBraces);
-const auto kProfileB = QUuid::createUuid().toString(QUuid::WithoutBraces);
+const auto kDataA = QUuid::createUuid().toString(QUuid::WithoutBraces);
+const auto kDataB = QUuid::createUuid().toString(QUuid::WithoutBraces);
 bool testPassed = false;
 
 void require(bool condition, const char* message)
@@ -64,22 +64,29 @@ void writePackageFile(const char* name, const QByteArray& data)
     require(static_cast<bool>(file.write(data.constData(), data.size())), "Cannot write test mini-app");
 }
 
-void seedAccounts()
+void executeSql(const std::filesystem::path& path, const QByteArray& sql)
 {
-    const auto file = dataRoot() / "shared" / "shared_database.db";
-    std::filesystem::create_directories(file.parent_path());
+    std::filesystem::create_directories(path.parent_path());
     sqlite3* handle = nullptr;
-    const int result = sqlite3_open(FilePathUtils::utf8FromPath(file).c_str(), &handle);
+    const int result = sqlite3_open(FilePathUtils::utf8FromPath(path).c_str(), &handle);
     const std::unique_ptr<sqlite3, decltype(&sqlite3_close)> database(handle, &sqlite3_close);
-    require(result == SQLITE_OK, "Cannot open shared SQLite");
-    const auto sql = QStringLiteral(R"(
-        CREATE TABLE LocalProfile (UserId TEXT PRIMARY KEY NOT NULL, AutoLoginAllowed INTEGER NOT NULL DEFAULT 0);
-        CREATE TABLE RememberedAccount (Slot TEXT PRIMARY KEY NOT NULL, UserId TEXT NOT NULL, AutoLoginEnabled INTEGER NOT NULL);
-        INSERT INTO LocalProfile VALUES ('%1', 1), ('%2', 0);
-        INSERT INTO RememberedAccount VALUES ('last', '%1', 1);
-    )").arg(kProfileA, kProfileB).toUtf8();
+    require(result == SQLITE_OK, "Cannot open test SQLite");
     require(sqlite3_exec(database.get(), sql.constData(), nullptr, nullptr, nullptr) == SQLITE_OK,
-            "Cannot seed test accounts");
+            "Cannot seed test user data");
+}
+
+std::filesystem::path startupDatabase()
+{
+    return dataRoot() / "shared" / "shared_database.db";
+}
+
+void seedGuestData()
+{
+    executeSql(startupDatabase(), QStringLiteral(
+        "CREATE TABLE AccountStartup(Slot INTEGER PRIMARY KEY, GuestDataId TEXT, LastDataId TEXT, RefreshToken TEXT, GatewayOrigin TEXT);"
+        "INSERT INTO AccountStartup VALUES(1, '%1', '%1', NULL, NULL);").arg(kDataA).toUtf8());
+    executeSql(dataRoot() / "users" / kDataA.toStdString() / "data.db",
+               "CREATE TABLE TestMarker(id INTEGER);");
 }
 
 class StorageProbe
@@ -261,13 +268,13 @@ void launchMiniApp(QQuickWindow& main)
     require(QTest::qWaitFor([] { return miniAppWindow(); }, 5'000), "The mini-app window did not open");
 }
 
-void logout(QQuickWindow& main, QWidget* miniApp)
+void closeSession(QQuickWindow& main, QWidget* miniApp)
 {
     require(miniApp && miniApp->isVisible(), "Expected a running mini-app before logout");
     QPointer oldMain(&main);
     QPointer oldMiniApp(miniApp);
     click(namedItem(main, QStringLiteral("accountAvatarButton")));
-    auto* action = namedItem(main, QStringLiteral("signOutAction"));
+    auto* action = namedItem(main, QStringLiteral("closeSessionAction"));
     require(action && QTest::qWaitFor([action] { return action->isVisible(); }, 5'000), "Sign out is unavailable");
     click(action);
     require(QTest::qWaitFor([&] { return oldMain.isNull() && oldMiniApp.isNull() && visibleWindow(u"OnboardingWindow"); },
@@ -275,24 +282,16 @@ void logout(QQuickWindow& main, QWidget* miniApp)
             "Logout did not close the mini-app and return to Onboarding");
 }
 
-QQuickWindow& signIn(const QString& profile)
+QQuickWindow& enterSeededGuest(const QString& dataId)
 {
+    // The test switches fixture data roots while the guest session is closed.
+    executeSql(startupDatabase(), QStringLiteral(
+        "UPDATE AccountStartup SET GuestDataId = '%1' WHERE Slot = 1;").arg(dataId).toUtf8());
     auto* onboarding = visibleWindow(u"OnboardingWindow");
     require(onboarding, "Cannot find Onboarding");
-    auto* controller = onboarding->property("controller").value<QObject*>();
-    require(controller, "Cannot find the login controller");
-    const auto profiles = controller->property("profiles").toList();
-    const auto selected = std::ranges::find_if(profiles, [&profile](const QVariant& row) {
-        return row.toMap().value(QStringLiteral("userId")).toString() == profile;
-    });
-    auto* picker = namedItem(*onboarding, QStringLiteral("localProfilePicker"));
-    require(selected != profiles.end() && picker, "Test profile cannot be selected");
-    require(picker->setProperty("currentIndex", static_cast<int>(selected - profiles.begin()))
-                && picker->property("currentValue").toString() == profile,
-            "Login selector did not select the requested account ID");
-    click(namedItem(*onboarding, QStringLiteral("localLoginButton")));
+    click(namedItem(*onboarding, QStringLiteral("enterGuestButton")));
     require(QTest::qWaitFor([] { return visibleWindow(u"MainWindow") && !visibleWindow(u"OnboardingWindow"); }, 8'000),
-            "Manual login did not reach MainWindow");
+            "Guest entry did not reach MainWindow");
     return *visibleWindow(u"MainWindow");
 }
 
@@ -319,16 +318,16 @@ void runScenario()
     launchMiniApp(firstMain);
     expectStorage(server, {});
     qInfo("A started with empty Cookie and localStorage and wrote its markers");
-    logout(firstMain, miniAppWindow());
+    closeSession(firstMain, miniAppWindow());
 
-    auto& mainB = signIn(kProfileB);
+    auto& mainB = enterSeededGuest(kDataB);
     server.begin("B");
     launchMiniApp(mainB);
     expectStorage(server, {});
     qInfo("B ran the same package with an empty Cookie and localStorage");
-    logout(mainB, miniAppWindow());
+    closeSession(mainB, miniAppWindow());
 
-    auto& mainA = signIn(kProfileA);
+    auto& mainA = enterSeededGuest(kDataA);
     server.begin();
     launchMiniApp(mainA);
     expectStorage(server, QStringLiteral("A"));
@@ -341,7 +340,7 @@ void runScenario()
     server.stallNextLoad = true;
     launchMiniApp(mainA);
     require(QTest::qWaitFor([&] { return server.loadWasStalled; }, 12'000), "Mini-app did not reach the stalled load");
-    logout(mainA, miniAppWindow());
+    closeSession(mainA, miniAppWindow());
     server.releaseLoad();
     QTest::qWait(350);
     require(!miniAppWindow() && server.reports.empty(), "The stale load ran after logout");
@@ -391,7 +390,7 @@ int main(int argc, char* argv[])
         writePackageFile("manifest.json",
                          R"({"id":"test.account-isolation","name":"Account Isolation Test","version":"1","entry":"index.html"})");
         writePackageFile("index.html", "<title>Account isolation test</title>");
-        seedAccounts();
+        seedGuestData();
 
         require(Main{}.runMain(argc, argv) == 0 && testPassed,
                 "The production app did not finish the mini-app isolation test");

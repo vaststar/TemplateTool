@@ -2,6 +2,7 @@
 #include <fstream>
 #include <optional>
 #include <stdexcept>
+#include <string_view>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -20,6 +21,7 @@
 #include "NetworkHttpHandler/NetworkHttpDownloadToFileHandler.h"
 #include "NetworkHttpHandler/NetworkHttpDownloadToMemoryHandler.h"
 #include "NetworkHttpHandler/NetworkHttpRestHandler.h"
+#include "NetworkCaBundle.h"
 
 namespace {
 
@@ -59,6 +61,98 @@ TEST_CASE("NetworkService can be created through its public creator", "[NetworkS
     auto service = ucf::service::impl::createNetworkService(fakeCoreFramework);
     REQUIRE(service != nullptr);
     REQUIRE(service->getServiceName() == "NetworkService");
+}
+
+TEST_CASE("NetworkService keeps its HTTP manager during initialization", "[NetworkService]")
+{
+    const auto service = ucf::service::impl::createNetworkService({});
+    REQUIRE(service);
+    const auto httpManager = service->getNetworkHttpManager().lock();
+    REQUIRE(httpManager);
+
+    service->initComponent();
+
+    CHECK(service->getNetworkHttpManager().lock() == httpManager);
+}
+
+TEST_CASE("Network TLS combines the public CAs from the local directory", "[NetworkService][tls]")
+{
+    using ucf::service::network::readAdditionalCaBundle;
+
+    // Public fixtures for PEM parsing. TLS handshakes are exercised separately.
+    constexpr std::string_view firstCa = R"pem(-----BEGIN CERTIFICATE-----
+MIICNjCCAdygAwIBAgIJANrAek/1UZ2BMAoGCCqGSM49BAMCMBwxGjAYBgNVBAMM
+EU5ldHdvcmsgVGVzdCBDQSAxMB4XDTI2MTIyOTA2NDUxOVoXDTM2MTIyNjA2NDUx
+OVowHDEaMBgGA1UEAwwRTmV0d29yayBUZXN0IENBIDEwggFLMIIBAwYHKoZIzj0C
+ATCB9wIBATAsBgcqhkjOPQEBAiEA/////wAAAAEAAAAAAAAAAAAAAAD/////////
+//////8wWwQg/////wAAAAEAAAAAAAAAAAAAAAD///////////////wEIFrGNdiq
+OpPns+u9VXaYhrxlHQawzFOw9jvOPD4n0mBLAxUAxJ02CIbnBJNqZnjhE50mt4Gf
+fpAEQQRrF9Hy4SxCR/i85uVjpEDydwN9gS3rM6D0oTlF2JjClk/jQuL+Gn+bjufr
+SnwPnhYrzjNXazFezsu2QGg3v1H1AiEA/////wAAAAD//////////7zm+q2nF56E
+87nKwvxjJVECAQEDQgAEux9/qTfAKDhKCRK3nxfcUbcaM2EOc+BbH271RXecNvR9
+pXB3qSJWQiYvwx7cdyOEeq8O+Mh7L4AB6xRCk6MIzqMTMBEwDwYDVR0TAQH/BAUw
+AwEB/zAKBggqhkjOPQQDAgNIADBFAiAeNPn7IECQBQeHCviZNwWhneTH4mPvDAXr
+aTTD7wqsCwIhANATnTsv68w6ekVK1BCCXR1dghOXI4KY/5Kksm2IjNOH
+-----END CERTIFICATE-----
+)pem";
+    constexpr std::string_view secondCa = R"pem(-----BEGIN CERTIFICATE-----
+MIICNjCCAdygAwIBAgIJALHPqCndmzR/MAoGCCqGSM49BAMCMBwxGjAYBgNVBAMM
+EU5ldHdvcmsgVGVzdCBDQSAyMB4XDTI2MTIyOTA2NDUxOVoXDTM2MTIyNjA2NDUx
+OVowHDEaMBgGA1UEAwwRTmV0d29yayBUZXN0IENBIDIwggFLMIIBAwYHKoZIzj0C
+ATCB9wIBATAsBgcqhkjOPQEBAiEA/////wAAAAEAAAAAAAAAAAAAAAD/////////
+//////8wWwQg/////wAAAAEAAAAAAAAAAAAAAAD///////////////wEIFrGNdiq
+OpPns+u9VXaYhrxlHQawzFOw9jvOPD4n0mBLAxUAxJ02CIbnBJNqZnjhE50mt4Gf
+fpAEQQRrF9Hy4SxCR/i85uVjpEDydwN9gS3rM6D0oTlF2JjClk/jQuL+Gn+bjufr
+SnwPnhYrzjNXazFezsu2QGg3v1H1AiEA/////wAAAAD//////////7zm+q2nF56E
+87nKwvxjJVECAQEDQgAEZIw+jHLaaokDTqt98YTaJENZ1BV5NTTk+UAYxpUMqjyv
+9/tfZELg4qKbRS8m8o3e4cjcj8kmYRrJoOLgRlkLgqMTMBEwDwYDVR0TAQH/BAUw
+AwEB/zAKBggqhkjOPQQDAgNIADBFAiALCvca6+7z2dD8lZLjc8FaZTBkCHIw4Zmy
+rKJo0u7EAQIhAPFGZKZMKOFa0avgE7TkuzOBGBognjiXyzelpPDQ/cIg
+-----END CERTIFICATE-----
+)pem";
+    constexpr std::string_view leaf = R"pem(-----BEGIN CERTIFICATE-----
+MIICMjCCAdmgAwIBAgIJAOdo9re+cqPmMAoGCCqGSM49BAMCMBwxGjAYBgNVBAMM
+EU5ldHdvcmsgVGVzdCBsZWFmMB4XDTI2MTIyOTA2NDUxOVoXDTM2MTIyNjA2NDUx
+OVowHDEaMBgGA1UEAwwRTmV0d29yayBUZXN0IGxlYWYwggFLMIIBAwYHKoZIzj0C
+ATCB9wIBATAsBgcqhkjOPQEBAiEA/////wAAAAEAAAAAAAAAAAAAAAD/////////
+//////8wWwQg/////wAAAAEAAAAAAAAAAAAAAAD///////////////wEIFrGNdiq
+OpPns+u9VXaYhrxlHQawzFOw9jvOPD4n0mBLAxUAxJ02CIbnBJNqZnjhE50mt4Gf
+fpAEQQRrF9Hy4SxCR/i85uVjpEDydwN9gS3rM6D0oTlF2JjClk/jQuL+Gn+bjufr
+SnwPnhYrzjNXazFezsu2QGg3v1H1AiEA/////wAAAAD//////////7zm+q2nF56E
+87nKwvxjJVECAQEDQgAEMY8e0OvJSpafOFE65y3z0l6wmjoVn+lxuaO5jiHIF6IU
+YqKTlqc2+2qDHgKUDcm7qOsoI8civrHKlnIqOYruMqMQMA4wDAYDVR0TAQH/BAIw
+ADAKBggqhkjOPQQDAgNHADBEAiBTphf96KOyJ2hOKMCzMLZ7I73JZR072mYBxmQC
+ddm/IAIgA6U7msR4KTiuhQtfkURWdQad1ralmUsPjJsTQGUP+uM=
+-----END CERTIFICATE-----
+)pem";
+
+    const TemporaryDirectory appData;
+    const auto caDirectory = appData.path / "shared" / "network" / "ca";
+    CHECK(readAdditionalCaBundle(caDirectory).empty());
+    REQUIRE(std::filesystem::create_directories(caDirectory));
+
+    const auto write = [&](const char* name, std::string_view contents) {
+        std::ofstream output(caDirectory / name, std::ios::binary);
+        REQUIRE((output << contents).good());
+    };
+    write("leaf.pem", leaf);
+    write("broken.pem", "not a certificate");
+    write("unselected.txt", firstCa);
+
+    SECTION("reads separate CA files")
+    {
+        write("first.pem", firstCa);
+        write("second.CRT", secondCa);
+    }
+    SECTION("reads multiple CAs in one file")
+    {
+        write("both.pem", std::string(firstCa) + std::string(secondCa));
+    }
+
+    const auto bundle = readAdditionalCaBundle(caDirectory);
+    CHECK(bundle.size() == firstCa.size() + secondCa.size());
+    CHECK(bundle.find(firstCa) != std::string::npos);
+    CHECK(bundle.find(secondCa) != std::string::npos);
 }
 
 TEST_CASE("Network TLS redirect handlers reject cleartext targets", "[NetworkService][tls]")
@@ -107,7 +201,6 @@ TEST_CASE("REST requests can return a redirect to their caller", "[NetworkServic
         const auto location = GENERATE("/api/auth/other", "https://other.invalid/api/auth/login");
         HttpRestRequest request(HTTPMethod::POST, authUrl, {}, R"({"password":"test-value"})", 5);
         request.setFollowRedirects(false);
-        request.setCaBundlePem("test CA data");
 
         int reportedStatus = 0;
         NetworkHttpRestHandler handler(request, [&](const HttpRestResponse& response) {
@@ -118,7 +211,6 @@ TEST_CASE("REST requests can return a redirect to their caller", "[NetworkServic
         CHECK_FALSE(handler.tryPrepareRedirectRequest());
         CHECK_FALSE(handler.shouldRetryRequest());
         CHECK(handler.getHttpRequest().getRequestUri() == authUrl);
-        CHECK(handler.getHttpRequest().getCaBundlePem() == "test CA data");
         handler.completeResponse({});
         CHECK(reportedStatus == status);
     }
@@ -130,7 +222,6 @@ TEST_CASE("REST requests can return a redirect to their caller", "[NetworkServic
 
         REQUIRE(handler.tryPrepareRedirectRequest());
         CHECK(handler.getHttpRequest().getRequestUri() == "https://release.invalid/manifest.json");
-        CHECK(handler.getHttpRequest().getCaBundlePem().empty());
     }
 }
 

@@ -17,6 +17,7 @@ BuildUnitTestModule(
         LibCurlClient
         LoggerUtils
         FilePathUtils
+        openssl
     TARGET_INCLUDE_FOLDER
         .
     IDE_FOLDER
@@ -29,5 +30,6 @@ if(UCF_BUILD_SERVICES_SHARED)
         ../NetworkServiceImpl/src/NetworkHttpHandler/NetworkHttpDownloadToFileHandler.cpp
         ../NetworkServiceImpl/src/NetworkHttpHandler/NetworkHttpDownloadToMemoryHandler.cpp
         ../NetworkServiceImpl/src/NetworkHttpHandler/NetworkHttpRestHandler.cpp
+        ../NetworkServiceImpl/src/NetworkCaBundle.cpp
     )
 endif()

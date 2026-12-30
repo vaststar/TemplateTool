@@ -84,7 +84,7 @@ void FeatureSettingsService::initService()
             account->registerCallback(self);
             if (const auto session = account->currentSession())
             {
-                onUserSessionReady(*session);
+                onUserSessionOpened(*session);
             }
         }
     }
@@ -127,9 +127,9 @@ void FeatureSettingsService::onCoreFrameworkExit()
     SERVICE_LOG_DEBUG("CoreFramework exit notification received");
 }
 
-void FeatureSettingsService::onUserSessionReady(const UserSession& session)
+void FeatureSettingsService::onUserSessionOpened(const UserSession& session)
 {
-    mDataPrivate->getFeatureSettingsManager().onUserSessionReady(session, [weakSelf = weak_from_this()] {
+    mDataPrivate->getFeatureSettingsManager().onUserSessionOpened(session, [weakSelf = weak_from_this()] {
         if (const auto self = weakSelf.lock())
         {
             self->fireNotification(&IFeatureSettingsServiceCallback::onFeatureSettingsReady);
@@ -137,9 +137,9 @@ void FeatureSettingsService::onUserSessionReady(const UserSession& session)
     });
 }
 
-void FeatureSettingsService::onUserSessionEnded(const UserSession& session)
+void FeatureSettingsService::onUserSessionClosed(const UserSession& session)
 {
-    mDataPrivate->getFeatureSettingsManager().onUserSessionEnded(session);
+    mDataPrivate->getFeatureSettingsManager().onUserSessionClosed(session);
 }
 
 model::ScreenshotFeatureSettings FeatureSettingsService::getScreenshotSettings() const

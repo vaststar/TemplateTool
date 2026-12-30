@@ -3,20 +3,16 @@
 #include <memory>
 
 #include <QString>
-#include <QVariant>
 #include <QtQml/qqmlregistration.h>
-
 #include <UIViewCore/UIViewController.h>
 
-namespace commonHead::viewModels
-{
-enum class AccountAutoLoginEvent;
-enum class AccountLoginResult;
+namespace commonHead::viewModels {
+enum class UserDataOpenResult;
+enum class RemoteSignInResult;
 class IAccountViewModel;
 }
 
-namespace UIViewModelSignalBridge
-{
+namespace UIViewModelSignalBridge {
 class AccountViewModelEmitter;
 }
 
@@ -24,58 +20,46 @@ class OnboardingController : public UIViewController
 {
     Q_OBJECT
     QML_ELEMENT
-    Q_PROPERTY(bool loginRequired READ loginRequired NOTIFY loginStageChanged)
-    Q_PROPERTY(bool signInStarted READ signInStarted NOTIFY loginStageChanged)
-    Q_PROPERTY(QVariantList profiles READ profiles NOTIFY profilesChanged)
-    Q_PROPERTY(QString preferredProfileId READ preferredProfileId NOTIFY preferredProfileIdChanged)
+    Q_PROPERTY(bool opening READ opening NOTIFY openingChanged)
+    Q_PROPERTY(bool authenticating READ authenticating NOTIFY openingChanged)
     Q_PROPERTY(QString message READ message NOTIFY messageChanged)
+    Q_PROPERTY(bool restoreAtStartup MEMBER mRestoreAtStartup)
+    Q_PROPERTY(bool restoring READ restoring NOTIFY openingChanged)
 
 public:
     explicit OnboardingController(QObject* parent = nullptr);
     ~OnboardingController() override;
 
-    bool loginRequired() const;
-    bool signInStarted() const;
-    QVariantList profiles() const;
-    QString preferredProfileId() const;
+    bool opening() const;
+    bool authenticating() const;
     QString message() const;
-
-    Q_INVOKABLE void createLocalProfile(const QString& displayName);
+    bool restoring() const;
+    Q_INVOKABLE void enterGuest();
+    Q_INVOKABLE void submitRemoteSignIn(bool registering, const QString& email, const QString& password,
+                                       const QString& displayName);
     Q_INVOKABLE void clearMessage();
-    Q_INVOKABLE void login(const QString& profileId, bool remember);
 
 signals:
-    void loginStageChanged();
-    void profilesChanged();
-    void preferredProfileIdChanged();
+    void openingChanged();
+    void signInRequired();
     void messageChanged();
-    void loginFormReset();
-    void showRequested();
-    void hideRequested();
+    void closeRequested();
 
 protected:
     void init() override;
     bool event(QEvent* event) override;
 
 private:
-    enum class LoginStage { Checking, SigningIn, Manual };
-
-    void onAutoLoginEvent(commonHead::viewModels::AccountAutoLoginEvent event);
-    void onLoginFinished(const QString& requestId, commonHead::viewModels::AccountLoginResult result);
-    void setLoginStage(LoginStage stage);
+    void onUserDataOpenFinished(commonHead::viewModels::UserDataOpenResult result);
+    void onRemoteSignInFinished(commonHead::viewModels::RemoteSignInResult result);
     void setMessage(const QString& message);
-    void showLoginForm();
-    void finishSignIn();
-    void refreshLoginProfiles(const QString& preferredProfileId = {});
+    void finishOpening();
 
     std::shared_ptr<commonHead::viewModels::IAccountViewModel> mAccountViewModel;
     std::shared_ptr<UIViewModelSignalBridge::AccountViewModelEmitter> mAccountViewModelEmitter;
-    LoginStage mLoginStage = LoginStage::Checking;
-    QVariantList mProfiles;
-    QString mPreferredProfileId;
-    QString mPendingProfileId;
-    QString mPendingLoginRequestId;
+    enum class PendingOperation { None, Restore, EnterGuest, SignIn };
+    PendingOperation mPendingOperation = PendingOperation::None;
     QString mMessage;
-    bool mAwaitingAutoLogin = false;
-    bool mSignedIn = false;
+    bool mRestoreAtStartup = false;
+    bool mOpenMainWindowOnSuccess = true;
 };

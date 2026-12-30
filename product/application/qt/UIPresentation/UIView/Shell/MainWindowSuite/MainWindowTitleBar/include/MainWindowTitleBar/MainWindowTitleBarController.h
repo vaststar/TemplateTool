@@ -3,8 +3,6 @@
 #include <memory>
 
 #include <QObject>
-#include <QPointer>
-#include <QQuickWindow>
 #include <QtQml>
 #include <QColor>
 
@@ -13,7 +11,6 @@
 namespace commonHead::viewModels {
 class IAccountViewModel;
 }
-
 namespace UIViewModelSignalBridge {
 class AccountViewModelEmitter;
 }
@@ -24,34 +21,35 @@ class MainWindowTitleBarController: public UIViewController
     Q_PROPERTY(QString title READ getTitle NOTIFY elementUpdated)
     Q_PROPERTY(bool visible READ isVisible NOTIFY elementUpdated)
     Q_PROPERTY(QColor color READ getColor NOTIFY elementUpdated)
-    Q_PROPERTY(QString accountDisplayName READ getAccountDisplayName NOTIFY elementUpdated)
-    Q_PROPERTY(bool displayNameUpdatePending READ isDisplayNameUpdatePending NOTIFY displayNameUpdatePendingChanged)
+    Q_PROPERTY(bool guestSession READ isGuestSession NOTIFY accountChanged)
+    Q_PROPERTY(bool offlineSession READ isOfflineSession NOTIFY accountChanged)
+    Q_PROPERTY(QString accountName READ accountName NOTIFY accountChanged)
+
     QML_ELEMENT
 public:
-    explicit MainWindowTitleBarController(QObject *parent = nullptr);
+    explicit MainWindowTitleBarController(QObject* parent = nullptr);
     ~MainWindowTitleBarController() override;
-public:
+
     QString getTitle() const;
     bool isVisible() const;
     QColor getColor() const;
-    QString getAccountDisplayName() const;
-    bool isDisplayNameUpdatePending() const;
-    Q_INVOKABLE void showDisplayNameEditor(QQuickWindow* parentWindow);
-    Q_INVOKABLE void updateDisplayName(const QString& displayName);
+    bool isGuestSession() const;
+    bool isOfflineSession() const;
+    QString accountName() const;
+
 signals:
     void elementUpdated();
-    void displayNameUpdatePendingChanged();
-    void displayNameUpdateFinished(bool updated);
+    void accountChanged();
+
 protected:
-    virtual void init() override;
+    void init() override;
 
 private:
-    void refreshAccountDisplayName();
-    void onDisplayNameUpdateFinished(const QString& requestId, bool updated);
+    void refreshAccount();
 
     std::shared_ptr<commonHead::viewModels::IAccountViewModel> mAccountViewModel;
     std::shared_ptr<UIViewModelSignalBridge::AccountViewModelEmitter> mAccountViewModelEmitter;
-    QPointer<QQuickWindow> mDisplayNameEditor;
-    QString mAccountDisplayName;
-    QString mDisplayNameUpdateRequestId;
+    QString mAccountName;
+    bool mGuestSession = false;
+    bool mOfflineSession = false;
 };

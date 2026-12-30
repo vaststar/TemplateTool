@@ -99,7 +99,7 @@ void ContactService::initService()
             accountService->registerCallback(self);
             if (auto session = accountService->currentSession())
             {
-                onUserSessionReady(*session);
+                onUserSessionOpened(*session);
             }
         }
         else
@@ -160,9 +160,9 @@ void ContactService::onCoreFrameworkExit()
     SERVICE_LOG_DEBUG("CoreFramework exit notification received");
 }
 
-void ContactService::onUserSessionReady(const UserSession& session)
+void ContactService::onUserSessionOpened(const UserSession& session)
 {
-    if (session.userId.empty() || session.sessionId.empty() || session.dbId.empty())
+    if (session.userDataId.empty() || session.sessionId.empty() || session.dbId.empty())
     {
         return;
     }
@@ -176,7 +176,7 @@ void ContactService::onUserSessionReady(const UserSession& session)
         const auto accountService = coreFramework ? coreFramework->getService<IAccountService>().lock() : nullptr;
         const auto current = accountService ? accountService->currentSession() : std::nullopt;
         return current && current->sessionId == session.sessionId &&
-               current->userId == session.userId && current->dbId == session.dbId;
+               current->userDataId == session.userDataId && current->dbId == session.dbId;
     };
     {
         std::unique_lock lock(mDataPrivate->mSubscriptionMutex);
@@ -202,7 +202,7 @@ void ContactService::onUserSessionReady(const UserSession& session)
     manager.loadContactDirectory();
 }
 
-void ContactService::onUserSessionEnded(const UserSession& session)
+void ContactService::onUserSessionClosed(const UserSession& session)
 {
     {
         std::scoped_lock lock(mDataPrivate->mSubscriptionMutex);

@@ -28,7 +28,7 @@ std::string currentPlatform()
 
 bool sameSession(const UserSession& left, const UserSession& right)
 {
-    return left.sessionId == right.sessionId && left.userId == right.userId && left.dbId == right.dbId;
+    return left.sessionId == right.sessionId && left.userDataId == right.userDataId && left.dbId == right.dbId;
 }
 
 } // namespace
@@ -89,11 +89,11 @@ void MiniAppManager::deactivate()
     mSession.reset();
 }
 
-void MiniAppManager::onUserSessionReady(const UserSession& session)
+void MiniAppManager::onUserSessionOpened(const UserSession& session)
 {
     std::lock_guard lock(mMutex);
     if (!mAccountCallbacksEnabled || mSession || session.sessionId.empty() || session.dbId.empty()
-        || !utilities::UUIDUtils::isValidUUID(session.userId))
+        || !utilities::UUIDUtils::isValidUUID(session.userDataId))
     {
         return;
     }
@@ -103,7 +103,7 @@ void MiniAppManager::onUserSessionReady(const UserSession& session)
     }
 }
 
-bool MiniAppManager::onUserSessionEnded(const UserSession& session)
+bool MiniAppManager::onUserSessionClosed(const UserSession& session)
 {
     std::lock_guard lock(mMutex);
     if (!mSession || !sameSession(*mSession, session))
@@ -206,7 +206,7 @@ std::string MiniAppManager::accountAppDirectory(const std::string& id, MiniAppMo
 
     const auto root = kind == MiniAppModel::DirectoryKind::Cache
         ? clientInfo->getAppCacheStoragePath() : clientInfo->getAppDataStoragePath();
-    auto directory = mMiniAppModel->prepareAccountDirectory(root, session->userId, id, kind);
+    auto directory = mMiniAppModel->prepareUserDataDirectory(root, session->userDataId, id, kind);
     if (!directory.empty() && !isRuntimeSessionCurrent(session->sessionId))
     {
         return {};
@@ -234,8 +234,8 @@ std::optional<MiniAppLaunchContext> MiniAppManager::prepareLaunch(const std::str
         return std::nullopt;
     }
     auto hostAppVersion = clientInfo->getApplicationVersion().toString();
-    auto webViewDataFolder = mMiniAppModel->prepareAccountDirectory(
-        root, session->userId, appId, MiniAppModel::DirectoryKind::WebView);
+    auto webViewDataFolder = mMiniAppModel->prepareUserDataDirectory(
+        root, session->userDataId, appId, MiniAppModel::DirectoryKind::WebView);
     if (webViewDataFolder.empty() || !isRuntimeSessionCurrent(session->sessionId))
     {
         return std::nullopt;

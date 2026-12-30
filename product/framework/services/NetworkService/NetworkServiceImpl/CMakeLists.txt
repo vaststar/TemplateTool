@@ -11,6 +11,8 @@ set(MODULE_HEADER_FILES
 )
 set(MODULE_SOURCE_PRIVATE
     src/NetworkServiceLogger.h
+    src/NetworkCaBundle.h
+    src/NetworkCaBundle.cpp
     src/NetworkService.h
     src/NetworkService.cpp
     src/NetworkHttpManager.h
@@ -31,11 +33,13 @@ set(MODULE_DEPENDENCIES_PUBLIC
 )
 set(MODULE_DEPENDENCIES_PRIVATE
     CoreFrameworkApi
+    ClientInfoServiceApi
     UUIDUtils
     OSUtils
     FilePathUtils
     LibCurlClient
     LoggerUtils
+    openssl
 )
 
 set(MODULE_BUILD_INTERFACE_DIR ${MODULE_HEADER_BASE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/src)

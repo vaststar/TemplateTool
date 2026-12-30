@@ -3,6 +3,7 @@
 #include <atomic>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -50,6 +51,7 @@ public:
 
     // ===== Startup =====
     void initializeAppClient();
+    [[nodiscard]] std::optional<std::string> getSharedDatabaseId() const;
 
     // Late-subscriber short-circuit query, delegated to the Model.
     bool isReady() const;

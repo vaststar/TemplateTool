@@ -177,7 +177,7 @@ TEST_CASE("ClientInfoService loads the shared SQLite database once", "[ClientInf
     const auto path = runtime.dataRoot() / "shared" / "shared_database.db";
     const std::string seedId = alreadyOpen ? "shared" : "seed";
     const model::SqliteDBConfig seed(seedId, ucf::utilities::FilePathUtils::utf8FromPath(path));
-    REQUIRE(runtime.warehouse->initializeDB(seed, {SettingsTable{}}) == InitializeDBResult::Created);
+    REQUIRE(runtime.warehouse->initializeDB(seed, db::schema::sharedDatabaseTables()) == InitializeDBResult::Created);
     REQUIRE(runtime.warehouse->insertIntoDatabase(seedId, SettingsTable::TableName,
         {SettingsTable::KeyField, SettingsTable::ValField},
         {{"Language", static_cast<int>(kStoredLanguage)}, {"Theme", static_cast<int>(kStoredTheme)}}));
@@ -190,9 +190,14 @@ TEST_CASE("ClientInfoService loads the shared SQLite database once", "[ClientInf
     const auto observer = std::make_shared<ClientInfoObserver>(runtime);
     runtime.client->registerCallback(observer);
     CHECK_FALSE(runtime.client->isClientInfoReady());
+    CHECK(runtime.client->getSharedDatabaseId().has_value() == alreadyOpen);
 
     runtime.client->initializeAppClient();
     runtime.client->initializeAppClient();
+
+    const auto dbId = runtime.client->getSharedDatabaseId();
+    REQUIRE(dbId);
+    CHECK(runtime.warehouse->isDatabaseReady(*dbId));
 
     const std::vector expected{Event::SharedDatabaseReady, Event::ClientInfoReady};
     CHECK(observer->events == expected);
@@ -247,34 +252,31 @@ TEST_CASE("Client and account storage prepare separate databases", "[ClientInfoS
     runtime.core->initServices();
     const auto dataRoot = runtime.dataRoot();
     const auto& warehouse = runtime.warehouse;
-    const auto oldPath = dataRoot / "shared_database.db";
-    const model::SqliteDBConfig oldConfig("legacy", ucf::utilities::FilePathUtils::utf8FromPath(oldPath));
-    REQUIRE(warehouse->initializeDB(oldConfig, {SettingsTable{}}) == InitializeDBResult::Created);
-    REQUIRE(warehouse->insertIntoDatabase("legacy", SettingsTable::TableName,
-        {SettingsTable::KeyField, SettingsTable::ValField}, {{"Language", 2}}));
-
     runtime.client->initializeAppClient();
     REQUIRE(runtime.client->isClientInfoReady());
+    const auto sharedId = runtime.client->getSharedDatabaseId();
+    REQUIRE(sharedId);
     CHECK_FALSE(warehouse->isDatabaseReady("test"));
     const AccountDBAccess accounts(runtime.core);
     const std::string userA = "00000000-0000-4000-8000-00000000000a";
     const std::string userB = "00000000-0000-4000-8000-00000000000b";
-    const auto dbA = accounts.openUserDatabase(userA);
-    const auto dbB = accounts.openUserDatabase(userB);
+    const auto dbA = accounts.openUserDataDatabase(userA, true);
+    const auto dbB = accounts.openUserDataDatabase(userB, true);
 
     REQUIRE(dbA);
     REQUIRE(dbB);
-    CHECK(*dbA == "user:" + userA);
-    CHECK(*dbB == "user:" + userB);
-    CHECK_FALSE(accounts.openUserDatabase("../invalid"));
-    CHECK_FALSE(accounts.openUserDatabase("00000000-0000-4000-8000-00000000000A"));
+    CHECK(*dbA == "data:" + userA);
+    CHECK(*dbB == "data:" + userB);
+    CHECK_FALSE(accounts.openUserDataDatabase("../invalid", true));
+    CHECK_FALSE(accounts.openUserDataDatabase("00000000-0000-4000-8000-00000000000A", true));
     CHECK(std::filesystem::is_regular_file(dataRoot / "shared" / "shared_database.db"));
-    CHECK(std::filesystem::is_regular_file(dataRoot / "users" / userA / "user.db"));
-    CHECK(std::filesystem::is_regular_file(dataRoot / "users" / userB / "user.db"));
+    CHECK(std::filesystem::is_regular_file(dataRoot / "users" / userA / "data.db"));
+    CHECK(std::filesystem::is_regular_file(dataRoot / "users" / userB / "data.db"));
 
-    CHECK(warehouse->count("shared", SettingsTable::TableName, {}) == 0);
-    CHECK(warehouse->count("shared", UserContactTable::TableName, {}) == -1);
-    CHECK(warehouse->count("legacy", SettingsTable::TableName, {}) == 1);
+    CHECK(warehouse->count(*sharedId, SettingsTable::TableName, {}) == 0);
+    CHECK(warehouse->count(*sharedId, UserContactTable::TableName, {}) == -1);
+    CHECK(warehouse->count(*sharedId, db::schema::AccountStartupTable::TableName, {}) == 0);
+    CHECK(warehouse->count(*sharedId, db::schema::RemoteAccountTable::TableName, {}) == 0);
     CHECK(warehouse->count(*dbA, SettingsTable::TableName, {}) == -1);
     CHECK(warehouse->count(*dbB, UserContactTable::TableName, {}) == 0);
 
@@ -297,9 +299,9 @@ TEST_CASE("Client and account storage prepare separate databases", "[ClientInfoS
     REQUIRE(write(*dbB, "Contact B"));
     CHECK(read(*dbA) == "Contact A");
     CHECK(read(*dbB) == "Contact B");
-    REQUIRE(accounts.closeUserDatabase(userA) == DbCloseResult::Closed);
-    CHECK(warehouse->isDatabaseReady("shared"));
+    REQUIRE(accounts.closeUserDataDatabase(*dbA) == DbCloseResult::Closed);
+    CHECK(warehouse->isDatabaseReady(*sharedId));
     CHECK(read(*dbB) == "Contact B");
-    REQUIRE(accounts.openUserDatabase(userA) == dbA);
+    REQUIRE(accounts.openUserDataDatabase(userA, false) == dbA);
     CHECK(read(*dbA) == "Contact A");
 }

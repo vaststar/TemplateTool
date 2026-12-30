@@ -623,14 +623,7 @@ CURLcode LibCurlEasyHandle::setCommonOptions()
 
 CURLcode LibCurlEasyHandle::setTlsTrust(std::string_view caBundlePem)
 {
-    if (caBundlePem.empty())
-    {
-        return configureTlsTrust(mDataPrivate->getHandle());
-    }
-
-    // libcurl copies the public CA data and keeps peer and hostname verification enabled.
-    curl_blob caBundle{const_cast<char*>(caBundlePem.data()), caBundlePem.size(), CURL_BLOB_COPY};
-    return mDataPrivate->setOption(CURLOPT_CAINFO_BLOB, &caBundle);
+    return configureTlsTrust(mDataPrivate->getHandle(), caBundlePem);
 }
 
 void LibCurlEasyHandle::enableCURLDebugPrint()
@@ -660,6 +653,7 @@ void LibCurlEasyHandle::appendResponseBody(char *data, size_t size)
 void LibCurlEasyHandle::setRequestDataString(const std::string& jsonString)
 {
     mDataPrivate->setPayloadData(std::make_shared<StringPayloadData>(jsonString));
+    mDataPrivate->setOption(CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(jsonString.size()));
 }
 
 void LibCurlEasyHandle::setRequestDataBuffer(ucf::infrastructure::network::http::ByteBufferPtr buffer, ucf::infrastructure::network::http::UploadProgressFunction progressFunc)

@@ -16,6 +16,7 @@ BuildUnitTestModule(
         ClientInfoServiceImpl
         CoreFrameworkApi
         CoreFrameworkImpl
+        DataWarehouseSchema
         DataWarehouseServiceImpl
         FakeCoreFramework
         FilePathUtils

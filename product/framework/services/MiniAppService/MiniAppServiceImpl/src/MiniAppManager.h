@@ -45,8 +45,8 @@ public:
 
     void activate();
     void deactivate();
-    void onUserSessionReady(const UserSession& session);
-    [[nodiscard]] bool onUserSessionEnded(const UserSession& session);
+    void onUserSessionOpened(const UserSession& session);
+    [[nodiscard]] bool onUserSessionClosed(const UserSession& session);
 
     [[nodiscard]] std::vector<model::MiniAppManifest> listInstalledApps() const;
     [[nodiscard]] std::optional<model::MiniAppManifest> getApp(const std::string& id) const;

@@ -118,6 +118,11 @@ void ClientInfoManager::initializeAppClient()
     }
 }
 
+std::optional<std::string> ClientInfoManager::getSharedDatabaseId() const
+{
+    return mClientInfoModel->getSharedDatabaseId();
+}
+
 bool ClientInfoManager::isReady() const
 {
     return mClientInfoModel->isReady();

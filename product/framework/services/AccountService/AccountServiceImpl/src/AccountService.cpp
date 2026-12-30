@@ -2,27 +2,12 @@
 
 #include <utility>
 
-#include <ucf/CoreFramework/ICoreFramework.h>
 #include <ucf/services/ClientInfoService/IClientInfoService.h>
+#include <ucf/services/DataWarehouseService/IDataWarehouseService.h>
 
 #include "AccountManager.h"
 
 namespace ucf::service {
-
-class AccountService::DataPrivate
-{
-public:
-    explicit DataPrivate(framework::ICoreFrameworkWPtr coreFramework)
-        : mCoreFrameworkWPtr(coreFramework)
-        , mAccountManager(std::make_shared<AccountManager>(std::move(coreFramework)))
-    {
-    }
-
-    const framework::ICoreFrameworkWPtr mCoreFrameworkWPtr;
-    std::weak_ptr<IClientInfoService> mClientInfoService;
-    const std::shared_ptr<AccountManager> mAccountManager;
-};
-
 namespace impl {
 
 std::shared_ptr<IAccountService> createAccountService(framework::ICoreFrameworkWPtr coreFramework)
@@ -33,11 +18,10 @@ std::shared_ptr<IAccountService> createAccountService(framework::ICoreFrameworkW
 } // namespace impl
 
 AccountService::AccountService(framework::ICoreFrameworkWPtr coreFramework)
-    : mDataPrivate(std::make_unique<DataPrivate>(std::move(coreFramework)))
+    : mCoreFramework(coreFramework)
+    , mManager(std::make_shared<AccountManager>(std::move(coreFramework)))
 {
 }
-
-AccountService::~AccountService() = default;
 
 std::string AccountService::getServiceName() const
 {
@@ -46,112 +30,73 @@ std::string AccountService::getServiceName() const
 
 std::vector<ServiceDependency> AccountService::dependencies() const
 {
-    return {{std::type_index(typeid(IClientInfoService)), DependencyKind::Required}};
+    return {{std::type_index(typeid(IClientInfoService)), DependencyKind::Required},
+            {std::type_index(typeid(IDataWarehouseService)), DependencyKind::Required}};
 }
 
 void AccountService::initService()
 {
     const auto self = shared_from_this();
-    mDataPrivate->mAccountManager->setNotificationSink(self);
-    if (const auto coreFramework = mDataPrivate->mCoreFrameworkWPtr.lock())
+    mManager->setNotificationSink(self);
+    if (const auto core = mCoreFramework.lock())
     {
-        coreFramework->registerCallback(self);
-        mDataPrivate->mClientInfoService = coreFramework->getService<IClientInfoService>();
-        if (const auto clientInfoService = mDataPrivate->mClientInfoService.lock())
-        {
-            clientInfoService->registerCallback(self);
-        }
+        core->registerCallback(self);
     }
 }
 
 void AccountService::deinitService()
 {
-    mDataPrivate->mAccountManager->stopLoginWorker();
-    if (const auto coreFramework = mDataPrivate->mCoreFrameworkWPtr.lock())
+    mManager->stop();
+    if (const auto core = mCoreFramework.lock())
     {
-        coreFramework->unRegisterCallback(shared_from_this());
-    }
-    if (const auto clientInfoService = mDataPrivate->mClientInfoService.lock())
-    {
-        clientInfoService->unRegisterCallback(shared_from_this());
+        core->unRegisterCallback(shared_from_this());
     }
 }
 
 void AccountService::onCoreFrameworkExit()
 {
-    // Drain before the framework starts tearing down session consumers and storage.
-    mDataPrivate->mAccountManager->stopLoginWorker();
+    mManager->stop();
 }
 
-void AccountService::onSharedDatabaseReady(const std::string& sharedDbId)
+void AccountService::restoreLastSession(UserDataOpenCompletion complete)
 {
-    mDataPrivate->mAccountManager->bindSharedDatabase(sharedDbId);
+    mManager->restoreLastSession(std::move(complete));
 }
 
-std::vector<AccountInfo> AccountService::listAccounts() const
+void AccountService::enterGuest(UserDataOpenCompletion complete)
 {
-    return mDataPrivate->mAccountManager->listAccounts();
+    mManager->enterGuest(std::move(complete));
 }
 
-std::optional<AccountInfo> AccountService::getAccount(const std::string& userId) const
+void AccountService::signIn(std::string email, std::string password, RemoteSignInCompletion complete)
 {
-    return mDataPrivate->mAccountManager->getAccount(userId);
+    mManager->signIn(std::move(email), std::move(password), std::move(complete));
 }
 
-std::optional<std::string> AccountService::createProfile(const std::optional<std::string>& displayName)
+void AccountService::registerAndSignIn(std::string email, std::string password, std::string displayName,
+                                       RemoteSignInCompletion complete)
 {
-    return mDataPrivate->mAccountManager->createProfile(displayName);
+    mManager->registerAndSignIn(std::move(email), std::move(password), std::move(displayName), std::move(complete));
 }
 
-void AccountService::updateCurrentDisplayName(
-    const std::optional<std::string>& displayName, const std::string& requestId)
+UserSessionCloseResult AccountService::closeUserSession()
 {
-    mDataPrivate->mAccountManager->updateCurrentDisplayName(displayName, requestId);
-}
-
-void AccountService::tryAutoLogin()
-{
-    mDataPrivate->mAccountManager->tryAutoLogin();
-}
-
-void AccountService::onAutoLoginEvent(AutoLoginEvent event)
-{
-    fireNotification(&IAccountServiceCallback::onAutoLoginEvent, event);
-}
-
-void AccountService::onUserSessionReady(const UserSession& session)
-{
-    fireNotification(&IAccountServiceCallback::onUserSessionReady, session);
-}
-
-void AccountService::onUserSessionEnded(const UserSession& session)
-{
-    fireNotification(&IAccountServiceCallback::onUserSessionEnded, session);
-}
-
-void AccountService::onDisplayNameUpdateFinished(const std::string& requestId, bool updated)
-{
-    fireNotification(&IAccountServiceCallback::onDisplayNameUpdateFinished, requestId, updated);
-}
-
-void AccountService::onLoginFinished(const std::string& requestId, LoginResult result)
-{
-    fireNotification(&IAccountServiceCallback::onLoginFinished, requestId, result);
-}
-
-void AccountService::login(const std::string& userId, bool remember, const std::string& requestId)
-{
-    mDataPrivate->mAccountManager->login(userId, remember, requestId);
-}
-
-LogoutResult AccountService::logout()
-{
-    return mDataPrivate->mAccountManager->logout();
+    return mManager->closeUserSession();
 }
 
 std::optional<UserSession> AccountService::currentSession() const
 {
-    return mDataPrivate->mAccountManager->currentSession();
+    return mManager->currentSession();
+}
+
+void AccountService::onUserSessionOpened(const UserSession& session)
+{
+    fireNotification(&IAccountServiceCallback::onUserSessionOpened, session);
+}
+
+void AccountService::onUserSessionClosed(const UserSession& session)
+{
+    fireNotification(&IAccountServiceCallback::onUserSessionClosed, session);
 }
 
 } // namespace ucf::service

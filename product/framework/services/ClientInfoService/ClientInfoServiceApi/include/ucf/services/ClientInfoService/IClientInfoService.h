@@ -3,6 +3,8 @@
 #include <functional>
 #include <vector>
 #include <memory>
+#include <optional>
+#include <string>
 #include <ucf/utilities/NotificationHelper/INotificationHelper.h>
 
 #include <ucf/services/ServiceDeclaration/IService.h>
@@ -58,5 +60,8 @@ public:
     // should check this on registration; if true, read settings directly because
     // onClientInfoReady will not be re-fired.
     [[nodiscard]] virtual bool isClientInfoReady() const = 0;
+
+    // The registered warehouse ID of the open shared database, when available.
+    [[nodiscard]] virtual std::optional<std::string> getSharedDatabaseId() const = 0;
 };
 }

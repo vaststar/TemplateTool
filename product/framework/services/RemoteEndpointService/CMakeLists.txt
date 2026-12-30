@@ -1,0 +1,4 @@
+add_subdirectory(RemoteEndpointServiceTypes)
+add_subdirectory(RemoteEndpointServiceApi)
+add_subdirectory(RemoteEndpointServiceImpl)
+add_subdirectory(test)

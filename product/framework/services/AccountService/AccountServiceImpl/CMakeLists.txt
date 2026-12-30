@@ -8,14 +8,19 @@ endif()
 
 set(account_service_sources
     src/AccountNotificationSink.h
+    src/AccountStartup.h
     src/AccountDBAccess.h
     src/AccountDBAccess.cpp
     src/AccountManager.h
     src/AccountManager.cpp
     src/AccountModel.h
     src/AccountModel.cpp
+    src/RemoteAuthSession.h
+    src/RemoteAuthSession.cpp
     src/AccountService.h
     src/AccountService.cpp
+    src/Adapters/AccountAdapter.h
+    src/Adapters/AccountAdapter.cpp
 )
 
 set(account_service_module_options
@@ -33,6 +38,10 @@ set(account_service_module_options
         DataWarehouseServiceApi
         DataWarehouseSchema
         FilePathUtils
+        JsonUtils
+        LoggerUtils
+        NetworkServiceApi
+        RemoteEndpointServiceApi
         ThreadPoolUtils
         UUIDUtils
 )
@@ -41,17 +50,7 @@ BuildModule(
     ${SERVICE_LIB_TYPE}
     MODULE_NAME AccountServiceImpl
     ${account_service_module_options}
-    TARGET_SOURCE_PRIVATE ${account_service_sources} src/AccountManagerAuthorization.cpp
+    TARGET_SOURCE_PRIVATE ${account_service_sources}
     TARGET_PUBLIC_DEFINITIONS ${MODULE_PUBLIC_DEFINITIONS}
     TARGET_PRIVATE_DEFINITIONS ${MODULE_PRIVATE_DEFINITIONS}
-)
-
-# AccountServiceTests supplies its own AccountManager::verifyAutoLogin definition.
-BuildModule(
-    STATIC_LIB
-    NO_INSTALL
-    MODULE_NAME AccountServiceImplForTests
-    ${account_service_module_options}
-    TARGET_SOURCE_PRIVATE ${account_service_sources}
-    TARGET_PUBLIC_DEFINITIONS ACCOUNT_SERVICE_IMPL_STATIC
 )

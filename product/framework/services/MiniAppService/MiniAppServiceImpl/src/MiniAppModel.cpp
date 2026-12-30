@@ -386,7 +386,7 @@ std::optional<MiniAppModel::InstalledPackage> MiniAppModel::resolveInstalledPack
     return InstalledPackage{std::move(*app), std::move(packageDir)};
 }
 
-std::string MiniAppModel::prepareAccountDirectory(const std::string& root, const std::string& userId,
+std::string MiniAppModel::prepareUserDataDirectory(const std::string& root, const std::string& userId,
                                                    const std::string& appId, DirectoryKind kind) const
 {
     if (!isPathSegment(userId) || !isPathSegment(appId))

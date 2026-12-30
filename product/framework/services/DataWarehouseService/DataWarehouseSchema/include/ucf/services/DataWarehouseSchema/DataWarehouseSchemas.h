@@ -99,25 +99,24 @@ struct DATA_WAREHOUSE_SCHEMA_API SettingsTable: public ucf::service::model::DBTa
     static constexpr auto ValField = "Value";
 };
 
-struct DATA_WAREHOUSE_SCHEMA_API RememberedAccountTable: public ucf::service::model::DBTableModel
+struct DATA_WAREHOUSE_SCHEMA_API AccountStartupTable: public ucf::service::model::DBTableModel
 {
-    RememberedAccountTable();
-    static constexpr auto TableName = "RememberedAccount";
+    AccountStartupTable();
+    static constexpr auto TableName = "AccountStartup";
     static constexpr auto SlotField = "Slot";
-    static constexpr auto UserIdField = "UserId";
-    static constexpr auto AutoLoginEnabledField = "AutoLoginEnabled";
-    static constexpr auto LastUsedSlot = "last";
+    static constexpr auto GuestDataIdField = "GuestDataId";
+    static constexpr auto LastDataIdField = "LastDataId";
+    static constexpr auto RefreshTokenField = "RefreshToken";
+    static constexpr auto GatewayOriginField = "GatewayOrigin";
 };
 
-struct DATA_WAREHOUSE_SCHEMA_API LocalProfileTable: public ucf::service::model::DBTableModel
+struct DATA_WAREHOUSE_SCHEMA_API RemoteAccountTable: public ucf::service::model::DBTableModel
 {
-    LocalProfileTable();
-    static constexpr auto TableName = "LocalProfile";
-    static constexpr auto UserIdField = "UserId";
-    static constexpr auto AutoLoginAllowedField = "AutoLoginAllowed";
+    RemoteAccountTable();
+    static constexpr auto TableName = "RemoteAccount";
+    static constexpr auto RemoteUserIdField = "RemoteUserId";
+    static constexpr auto UserDataIdField = "UserDataId";
     static constexpr auto DisplayNameField = "DisplayName";
-    static constexpr auto UsernameField = "Username";
-    static constexpr auto EmailField = "Email";
 };
 
 struct DATA_WAREHOUSE_SCHEMA_API ScreenshotSettingsTable: public ucf::service::model::DBTableModel

@@ -60,22 +60,23 @@ ApplicationWindow
     {
         id: titleBar
         appWindow: root
-        onSignOutRequested: root.controller.requestSignOut()
+        onRemoteSignInRequested: root.controller.requestRemoteSignIn()
+        onCloseSessionRequested: root.controller.requestCloseUserSession()
     }
 
     Dialog {
-        id: signOutError
-        objectName: "signOutError"
+        id: sessionCloseError
+        objectName: "sessionCloseError"
         property string message
 
         parent: Overlay.overlay
         anchors.centerIn: parent
-        title: qsTr("Could not sign out")
+        title: titleBar.controller.guestSession ? qsTr("Could not exit guest mode") : qsTr("Could not sign out")
         width: 360
         modal: true
         standardButtons: Dialog.Ok
         contentItem: UTText {
-            text: signOutError.message
+            text: sessionCloseError.message
             wrapMode: Text.WordWrap
         }
     }
@@ -97,12 +98,12 @@ ApplicationWindow
     Connections {
         target: root.controller
 
-        function onSignOutFinished(message) {
+        function onSessionCloseFinished(message) {
             if (message.length === 0) {
                 root.close()
             } else {
-                signOutError.message = message
-                signOutError.open()
+                sessionCloseError.message = message
+                sessionCloseError.open()
             }
         }
 

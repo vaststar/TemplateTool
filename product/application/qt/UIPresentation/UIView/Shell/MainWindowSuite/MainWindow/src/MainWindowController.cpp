@@ -51,7 +51,7 @@ MainWindowController::~MainWindowController()
 void MainWindowController::init()
 {
     // Listen for events from EventBus
-    listenUIEvents<UIMainWindowEvent, UIAboutEvent, UIAccountSignOutFinishedEvent, UIScreenChangedEvent, UISettingsEvent>();
+    listenUIEvents<UIMainWindowEvent, UIAboutEvent, UIUserSessionCloseFinishedEvent, UIScreenChangedEvent, UISettingsEvent>();
 
     mMainViewModel = getViewModelFactory()->createMainWindowViewModelInstance();
     mMainViewModelEmitter = std::make_shared<UIViewModelSignalBridge::MainWindowViewModelEmitter>();
@@ -154,17 +154,25 @@ void MainWindowController::componentCompleted()
     emit visibleChanged();
 }
 
-void MainWindowController::requestSignOut()
+void MainWindowController::requestRemoteSignIn()
 {
-    if (!mSignedOut)
+    if (!mClosed)
     {
-        sendUIEvent<UIAccountSignOutRequestedEvent>();
+        sendUIEvent<UIRemoteSignInRequestedEvent>();
+    }
+}
+
+void MainWindowController::requestCloseUserSession()
+{
+    if (!mClosed)
+    {
+        sendUIEvent<UIUserSessionCloseRequestedEvent>();
     }
 }
 
 void MainWindowController::onWindowClosing()
 {
-    if (mSignedOut)
+    if (mClosed)
     {
         return;
     }
@@ -270,18 +278,18 @@ QRect MainWindowController::fitToScreen(int x, int y, int width, int height) con
 
 bool MainWindowController::event(QEvent* event)
 {
-    if (event->type() == UIAccountSignOutFinishedEvent::eventType())
+    if (event->type() == UIUserSessionCloseFinishedEvent::eventType())
     {
-        using Result = UIAccountSignOutFinishedEvent::Result;
-        const auto result = static_cast<UIAccountSignOutFinishedEvent*>(event)->result;
-        if (result == Result::SignedOut)
+        using Result = UIUserSessionCloseFinishedEvent::Result;
+        const auto result = static_cast<UIUserSessionCloseFinishedEvent*>(event)->result;
+        if (result == Result::Closed)
         {
-            mSignedOut = true;
-            emit signOutFinished({});
+            mClosed = true;
+            emit sessionCloseFinished({});
         }
         else
         {
-            emit signOutFinished(result == Result::Busy ? tr("The account is busy. Try again.") : tr("Try again."));
+            emit sessionCloseFinished(result == Result::Busy ? tr("The app is busy. Try again.") : tr("Try again."));
         }
         return true;
     }

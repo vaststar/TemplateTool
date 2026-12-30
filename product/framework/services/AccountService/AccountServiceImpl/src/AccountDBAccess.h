@@ -1,46 +1,35 @@
 #pragma once
 
-#include <memory>
-#include <mutex>
 #include <optional>
-#include <string>
-#include <vector>
 
 #include <ucf/CoreFramework/ICoreFramework.h>
-#include <ucf/services/AccountService/AccountServiceImplExport.h>
 #include <ucf/services/AccountService/AccountTypes.h>
+#include <ucf/services/DataWarehouseService/IDataWarehouseService.h>
+
+#include "AccountStartup.h"
 
 namespace ucf::service {
-
-class IDataWarehouseService;
-enum class DbCloseResult;
 
 class AccountDBAccess final
 {
 public:
-    ACCOUNT_SERVICE_IMPL_API explicit AccountDBAccess(framework::ICoreFrameworkWPtr coreFramework);
+    explicit AccountDBAccess(framework::ICoreFrameworkWPtr coreFramework);
 
-    [[nodiscard]] bool bindSharedDatabase(const std::string& dbId);
-    [[nodiscard]] bool loadAutoLoginUserId(std::optional<std::string>& candidate) const;
-    [[nodiscard]] std::vector<AccountInfo> listAccounts() const;
-    [[nodiscard]] std::optional<AccountInfo> getAccount(const std::string& userId) const;
-    [[nodiscard]] bool insertProfile(const std::string& userId, const std::optional<std::string>& displayName) const;
-    [[nodiscard]] bool updateDisplayName(const std::string& userId,
-                                         const std::optional<std::string>& displayName) const;
-    [[nodiscard]] std::optional<bool> loadLocalProfileRestorePermission(const std::string& userId) const;
-    [[nodiscard]] bool saveRememberedAccount(const std::string& userId, bool remember) const;
-
-    [[nodiscard]] ACCOUNT_SERVICE_IMPL_API std::optional<std::string> openUserDatabase(const std::string& userId) const;
-    ACCOUNT_SERVICE_IMPL_API DbCloseResult closeUserDatabase(const std::string& userId) const;
+    [[nodiscard]] std::optional<AccountStartup> loadStartup() const;
+    [[nodiscard]] std::optional<UserDataId> findOrCreateRemoteDataId(const RemoteAccountIdentity& identity) const;
+    [[nodiscard]] std::optional<RemoteAccountIdentity> findRemoteAccount(const UserDataId& dataId) const;
+    [[nodiscard]] bool saveGuestDataId(const UserDataId& dataId) const;
+    [[nodiscard]] bool saveLastSession(const LastSessionRecord& record) const;
+    [[nodiscard]] std::optional<std::string> openUserDataDatabase(const UserDataId& dataId,
+                                                                 bool createIfMissing) const;
+    [[nodiscard]] DbCloseResult closeUserDataDatabase(const std::string& dbId) const;
 
 private:
-    [[nodiscard]] std::vector<AccountInfo> readAccounts(const std::optional<std::string>& userId) const;
-    [[nodiscard]] std::string sharedDatabaseId() const;
-    [[nodiscard]] std::shared_ptr<IDataWarehouseService> getDataWarehouseService() const;
+    [[nodiscard]] std::shared_ptr<IDataWarehouseService> warehouse() const;
+    [[nodiscard]] std::optional<std::string> sharedDatabaseId() const;
+    [[nodiscard]] std::string appDataRoot() const;
 
-    const framework::ICoreFrameworkWPtr mCoreFrameworkWPtr;
-    mutable std::mutex mSharedDatabaseMutex;
-    std::string mSharedDatabaseId;
+    const framework::ICoreFrameworkWPtr mCoreFramework;
 };
 
 } // namespace ucf::service

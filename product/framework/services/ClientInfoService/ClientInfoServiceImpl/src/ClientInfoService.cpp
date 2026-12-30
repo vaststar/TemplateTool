@@ -287,6 +287,11 @@ void ClientInfoService::initializeAppClient()
     mDataPrivate->getClientInfoManager().initializeAppClient();
 }
 
+std::optional<std::string> ClientInfoService::getSharedDatabaseId() const
+{
+    return mDataPrivate->getClientInfoManager().getSharedDatabaseId();
+}
+
 bool ClientInfoService::isClientInfoReady() const
 {
     return mDataPrivate->getClientInfoManager().isReady();

@@ -35,34 +35,6 @@
     </message>
 </context>
 <context>
-    <name>AccountDisplayNameDialog</name>
-    <message>
-        <location filename="../../UIPresentation/UIView/Shell/Account/qml/AccountDisplayNameDialog.qml" line="13"/>
-        <source>Edit display name</source>
-        <translation>Edit display name</translation>
-    </message>
-    <message>
-        <location filename="../../UIPresentation/UIView/Shell/Account/qml/AccountDisplayNameDialog.qml" line="52"/>
-        <source>Display name (optional)</source>
-        <translation>Display name (optional)</translation>
-    </message>
-    <message>
-        <location filename="../../UIPresentation/UIView/Shell/Account/qml/AccountDisplayNameDialog.qml" line="62"/>
-        <source>Could not save the display name. Try again.</source>
-        <translation>Could not save the display name. Try again.</translation>
-    </message>
-    <message>
-        <location filename="../../UIPresentation/UIView/Shell/Account/qml/AccountDisplayNameDialog.qml" line="73"/>
-        <source>Cancel</source>
-        <translation>Cancel</translation>
-    </message>
-    <message>
-        <location filename="../../UIPresentation/UIView/Shell/Account/qml/AccountDisplayNameDialog.qml" line="81"/>
-        <source>Save</source>
-        <translation>Save</translation>
-    </message>
-</context>
-<context>
     <name>AppUpgradeController</name>
     <message>
         <location filename="../../UIPresentation/UIView/Features/AppUpgrade/src/AppUpgradeController.cpp" line="79"/>
@@ -760,7 +732,12 @@ Close this terminal to cancel.</source>
 <context>
     <name>MainWindow</name>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindow/qml/MainWindow.qml" line="73"/>
+        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindow/qml/MainWindow.qml" line="74"/>
+        <source>Could not exit guest mode</source>
+        <translation>Could not exit guest mode</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindow/qml/MainWindow.qml" line="74"/>
         <source>Could not sign out</source>
         <translation>Could not sign out</translation>
     </message>
@@ -768,38 +745,48 @@ Close this terminal to cancel.</source>
 <context>
     <name>MainWindowController</name>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindow/src/MainWindowController.cpp" line="284"/>
-        <source>The account is busy. Try again.</source>
-        <translation>The account is busy. Try again.</translation>
-    </message>
-    <message>
-        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindow/src/MainWindowController.cpp" line="284"/>
+        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindow/src/MainWindowController.cpp" line="292"/>
         <source>Try again.</source>
         <translation>Try again.</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindow/src/MainWindowController.cpp" line="292"/>
+        <source>The app is busy. Try again.</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
     <name>MainWindowTitleBar</name>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindowTitleBar/qml/MainWindowTitleBar.qml" line="102"/>
+        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindowTitleBar/qml/MainWindowTitleBar.qml" line="160"/>
+        <source>%1 (offline)</source>
+        <translation>%1 (offline)</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindowTitleBar/qml/MainWindowTitleBar.qml" line="103"/>
         <source>User avatar</source>
         <translation>User avatar</translation>
     </message>
     <message>
         <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindowTitleBar/qml/MainWindowTitleBar.qml" line="171"/>
+        <source>Sign in or register</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindowTitleBar/qml/MainWindowTitleBar.qml" line="159"/>
+        <location filename="../../mainUI/test/GuestEntryOffscreenTest.cpp" line="238"/>
+        <source>Guest</source>
+        <translation>Guest</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindowTitleBar/qml/MainWindowTitleBar.qml" line="177"/>
+        <source>Exit guest mode</source>
+        <translation>Exit guest mode</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindowTitleBar/qml/MainWindowTitleBar.qml" line="177"/>
         <source>Sign out</source>
         <translation>Sign out</translation>
-    </message>
-    <message>
-        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindowTitleBar/qml/MainWindowTitleBar.qml" line="153"/>
-        <location filename="../../mainUI/test/LogoutOffscreenTest.cpp" line="264"/>
-        <source>Local account</source>
-        <translation>Local account</translation>
-    </message>
-    <message>
-        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindowTitleBar/qml/MainWindowTitleBar.qml" line="165"/>
-        <source>Edit display name</source>
-        <translation>Edit display name</translation>
     </message>
 </context>
 <context>
@@ -1827,70 +1814,152 @@ Double-click a rule to view details.</translation>
 <context>
     <name>OnboardingController</name>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="141"/>
-        <location filename="../../mainUI/test/LogoutOffscreenTest.cpp" line="616"/>
-        <source>Automatic sign-in failed. Sign in to continue.</source>
-        <translation>Automatic sign-in failed. Sign in to continue.</translation>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="144"/>
+        <source>Please sign in again to restore your account.</source>
+        <translation>Please sign in again to restore your account.</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="234"/>
-        <source>Could not create a local profile.</source>
-        <translation>Could not create a local profile.</translation>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="148"/>
+        <source>Could not verify your account. Please sign in again.</source>
+        <translation>Could not verify your account. Please sign in again.</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="274"/>
-        <source>Could not sign in. Try again.</source>
-        <translation>Could not sign in. Try again.</translation>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="174"/>
+        <source>Sign out before signing in to another account.</source>
+        <translation>Sign out before signing in to another account.</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="154"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="173"/>
+        <source>The app is busy. Try again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="158"/>
+        <source>Could not restore your local data.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="158"/>
+        <source>Could not open your local data.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="175"/>
+        <source>Check the email and password and try again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="176"/>
+        <source>The email or password is incorrect.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="179"/>
+        <source>This email already has an account. Sign in to continue.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="181"/>
+        <source>This account is disabled.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="182"/>
+        <source>Too many attempts. Try again later.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="183"/>
+        <source>Could not connect to the account service.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="184"/>
+        <source>Could not open the account&apos;s local data.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="187"/>
+        <source>Account created. Sign in to continue.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/src/OnboardingController.cpp" line="189"/>
+        <source>Could not complete the account request. Try again.</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
     <name>OnboardingView</name>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="14"/>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="165"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="20"/>
+        <source>Restoring session</source>
+        <translation>Restoring session</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="57"/>
+        <source>Restoring your previous session…</source>
+        <translation>Restoring your previous session…</translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="20"/>
+        <source>Welcome</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="20"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="103"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="156"/>
+        <source>Register</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="20"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="96"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="156"/>
         <source>Sign in</source>
-        <translation>Sign in</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="70"/>
-        <source>Signing in…</source>
-        <translation>Signing in…</translation>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="58"/>
+        <source>Opening local data…</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="70"/>
-        <source>Checking sign-in status…</source>
-        <translation>Checking sign-in status…</translation>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="58"/>
+        <source>Contacting the account service…</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="84"/>
-        <source>Local profile</source>
-        <translation>Local profile</translation>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="79"/>
+        <source>Continue without signing in</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="84"/>
-        <source>Create a local profile to continue.</source>
-        <translation>Create a local profile to continue.</translation>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="88"/>
+        <source>Return to the app</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="104"/>
-        <source>Remember this profile</source>
-        <translation>Remember this profile</translation>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="117"/>
+        <source>Email</source>
+        <translation type="unfinished">Email</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="133"/>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="157"/>
-        <source>Create profile</source>
-        <translation>Create profile</translation>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="127"/>
+        <source>Password</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="115"/>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="137"/>
         <source>Display name (optional)</source>
-        <translation>Display name (optional)</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="146"/>
-        <source>Cancel</source>
-        <translation>Cancel</translation>
+        <location filename="../../UIPresentation/UIView/Shell/Onboarding/qml/OnboardingView.qml" line="148"/>
+        <source>Back</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -2257,7 +2326,7 @@ Double-click a rule to view details.</translation>
         <translation>my footer bar</translation>
     </message>
     <message>
-        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindowTitleBar/src/MainWindowTitleBarController.cpp" line="138"/>
+        <location filename="../../UIPresentation/UIView/Shell/MainWindowSuite/MainWindowTitleBar/src/MainWindowTitleBarController.cpp" line="74"/>
         <source>oo window title bar</source>
         <translation>oo window title bar</translation>
     </message>

@@ -25,6 +25,7 @@ public:
     ~NetworkHttpDownloadToMemoryHandler();
 public:
     virtual const ucf::infrastructure::network::http::NetworkHttpRequest& getHttpRequest() const override;
+    void setCaBundlePem(std::string pem) override;
     virtual void setResponseHeader(int statusCode, const ucf::infrastructure::network::http::NetworkHttpHeaders& headers, std::optional<ucf::infrastructure::network::http::ResponseErrorStruct> errorData) override;
     virtual void appendResponseBody(const ucf::infrastructure::network::http::ByteBuffer& buffer, bool isFinished) override;
     virtual void completeResponse(const ucf::infrastructure::network::http::HttpResponseMetrics& metrics) override;

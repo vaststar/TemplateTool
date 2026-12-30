@@ -40,6 +40,7 @@ public:
 
     // IClientInfoService - App Initialization
     MAKE_MOCK0(initializeAppClient, void(), override);
+    MAKE_CONST_MOCK0(getSharedDatabaseId, std::optional<std::string>(), override);
     MAKE_CONST_MOCK0(isClientInfoReady, bool(), override);
 
     // IClientInfoService - Paths

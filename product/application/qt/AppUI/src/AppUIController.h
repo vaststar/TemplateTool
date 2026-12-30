@@ -9,6 +9,7 @@
 #include <UIViewCore/UIViewController.h>
 
 namespace commonHead::viewModels{
+    class IAccountViewModel;
     class IAppUIViewModel;
     class IClientInfoViewModel;
 }
@@ -42,7 +43,10 @@ private slots:
     void onAppConfigInitializationFailed(const QString& reason);
 
 private:
-    void showOnboardingView();
+    enum class OnboardingEntry { Startup, Welcome, GuestSignIn };
+
+    void showOnboardingView(OnboardingEntry entry);
+    void closeUserSession();
     void applyConfiguredLanguage();
     void initializeTheme();
     void syncQtColorScheme();
@@ -50,6 +54,8 @@ private:
     void showMainWindow();
 
 private:
+    std::shared_ptr<commonHead::viewModels::IAccountViewModel> mAccountViewModel;
+
     std::shared_ptr<commonHead::viewModels::IAppUIViewModel> mAppUIViewModel;
     std::shared_ptr<commonHead::viewModels::IClientInfoViewModel> mClientInfoViewModel;
     std::shared_ptr<UIViewModelSignalBridge::AppUIViewModelEmitter> mAppUIViewModelEmitter;

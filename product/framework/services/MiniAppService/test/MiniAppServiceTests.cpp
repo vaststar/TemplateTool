@@ -18,19 +18,21 @@
 #include <ucf/services/MiniAppService/IMiniAppService.h>
 #include <ucf/utilities/FilePathUtils/FilePathUtils.h>
 
-#include "AccountTestLogin.h"
+#include "AccountTestUserData.h"
 #include "AccountTestStorage.h"
 
 namespace {
 
 using namespace ucf::service;
-using ucf::service::test::loginAndWait;
+using ucf::service::test::openAndWait;
+using ucf::service::test::openSeededGuest;
 using ucf::utilities::FilePathUtils;
 namespace fs = std::filesystem;
 
 struct MiniAppRuntime
 {
     const std::shared_ptr<ucf::framework::ICoreFramework> core = ucf::framework::createCoreFramework();
+    const std::shared_ptr<IDataWarehouseService> warehouse = impl::createDataWarehouseService(core);
     const std::shared_ptr<IClientInfoService> client = impl::createClientInfoService(core);
     const std::shared_ptr<IAccountService> account = impl::createAccountService(core);
     const std::shared_ptr<IMiniAppService> miniApps = impl::createMiniAppService(core);
@@ -38,7 +40,7 @@ struct MiniAppRuntime
     MiniAppRuntime()
     {
         core->initCoreFramework();
-        core->registerService<IDataWarehouseService>(impl::createDataWarehouseService(core));
+        core->registerService<IDataWarehouseService>(warehouse);
         core->registerService<IClientInfoService>(client);
         core->registerService<IAccountService>(account);
         core->registerService<IMiniAppService>(miniApps);
@@ -74,7 +76,7 @@ TEST_CASE("MiniAppService can be created through its public creator", "[MiniAppS
     REQUIRE(service->getServiceName() == "MiniAppService");
 }
 
-TEST_CASE("MiniAppService shares packages and isolates persistent folders by account", "[MiniAppService][Integration]")
+TEST_CASE("MiniAppService shares packages and isolates persistent folders by user data", "[MiniAppService][Integration]")
 {
     const test::TemporaryDirectory temporary;
     const test::ScopedStorageRoot storage{temporary.path};
@@ -84,11 +86,6 @@ TEST_CASE("MiniAppService shares packages and isolates persistent folders by acc
     const MiniAppRuntime runtime;
     runtime.client->initializeAppClient();
     REQUIRE(runtime.client->isClientInfoReady());
-    const auto accountA = runtime.account->createProfile();
-    const auto accountB = runtime.account->createProfile();
-    REQUIRE(accountA);
-    REQUIRE(accountB);
-
     constexpr auto appId = "test.miniapp";
     const auto source = temporary.path / appId;
     REQUIRE(fs::create_directories(source));
@@ -109,7 +106,11 @@ TEST_CASE("MiniAppService shares packages and isolates persistent folders by acc
 
     const auto observer = std::make_shared<MiniAppSessionObserver>(*runtime.miniApps);
     runtime.miniApps->registerCallback(observer);
-    REQUIRE(loginAndWait(*runtime.account, *accountA, false) == LoginResult::SignedIn);
+    REQUIRE(openAndWait(*runtime.account) == UserDataOpenResult::Opened);
+    REQUIRE(runtime.account->currentSession());
+    const auto accountA = runtime.account->currentSession()->userDataId;
+    const std::string accountB = accountA != "00000000-0000-4000-8000-000000000001"
+        ? "00000000-0000-4000-8000-000000000001" : "00000000-0000-4000-8000-000000000002";
     const auto a = runtime.miniApps->prepareLaunch(appId);
     REQUIRE(a);
     const auto sessionA = runtime.account->currentSession();
@@ -132,29 +133,29 @@ TEST_CASE("MiniAppService shares packages and isolates persistent folders by acc
     CHECK_FALSE(runtime.miniApps->prepareLaunch("../miniapp"));
     CHECK(runtime.miniApps->getAppStorageDir("../miniapp").empty());
     const auto aData = FilePathUtils::pathFromUtf8(a->webViewDataFolder);
-    CHECK(aData == appData / "users" / *accountA / "mini_app" / "storage" / appId / "webview");
+    CHECK(aData == appData / "users" / accountA / "mini_app" / "storage" / appId / "webview");
     CHECK(FilePathUtils::pathFromUtf8(runtime.miniApps->getAppCacheDir(appId))
-        == appCache / "users" / *accountA / "mini_app" / appId);
+        == appCache / "users" / accountA / "mini_app" / appId);
     std::ofstream(aData / "marker") << "A";
 
-    REQUIRE(runtime.account->logout() == LogoutResult::SignedOut);
+    REQUIRE(runtime.account->closeUserSession() == UserSessionCloseResult::Closed);
     CHECK(observer->endedSessions == std::vector{a->sessionId});
     CHECK_FALSE(runtime.miniApps->prepareLaunch(appId));
-    REQUIRE(loginAndWait(*runtime.account, *accountB, false) == LoginResult::SignedIn);
+    REQUIRE(openSeededGuest(*runtime.account, *runtime.warehouse, *runtime.client, accountB) == UserDataOpenResult::Opened);
     const auto b = runtime.miniApps->prepareLaunch(appId);
     REQUIRE(b);
     const auto bData = FilePathUtils::pathFromUtf8(b->webViewDataFolder);
-    CHECK(bData == appData / "users" / *accountB / "mini_app" / "storage" / appId / "webview");
+    CHECK(bData == appData / "users" / accountB / "mini_app" / "storage" / appId / "webview");
     CHECK(FilePathUtils::pathFromUtf8(runtime.miniApps->getAppCacheDir(appId))
-        == appCache / "users" / *accountB / "mini_app" / appId);
+        == appCache / "users" / accountB / "mini_app" / appId);
     CHECK_FALSE(fs::exists(bData / "marker"));
     CHECK_FALSE(runtime.miniApps->isRuntimeSessionCurrent(a->sessionId));
     CHECK(runtime.miniApps->isRuntimeSessionCurrent(b->sessionId));
     CHECK(b->packageDir == a->packageDir);
     std::ofstream(bData / "marker") << "B";
 
-    REQUIRE(runtime.account->logout() == LogoutResult::SignedOut);
-    REQUIRE(loginAndWait(*runtime.account, *accountA, false) == LoginResult::SignedIn);
+    REQUIRE(runtime.account->closeUserSession() == UserSessionCloseResult::Closed);
+    REQUIRE(openSeededGuest(*runtime.account, *runtime.warehouse, *runtime.client, accountA) == UserDataOpenResult::Opened);
     const auto reopened = runtime.miniApps->prepareLaunch(appId);
     REQUIRE(reopened);
     CHECK(reopened->sessionId != a->sessionId);

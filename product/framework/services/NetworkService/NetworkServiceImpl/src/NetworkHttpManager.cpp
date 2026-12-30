@@ -1,5 +1,8 @@
 #include "NetworkHttpManager.h"
 
+#include <mutex>
+#include <utility>
+
 #include <ucf/infrastructure/NetworkClient/LibCurlClient/LibCurlClient.h>
 #include <ucf/infrastructure/NetworkClient/NetworkModelTypes/http/NetworkHttpTypes.h>
 #include <ucf/infrastructure/NetworkClient/NetworkModelTypes/http/NetworkHttpRequest.h>
@@ -30,15 +33,31 @@ class NetworkHttpManager::DataPrivate
 {
 public:
     DataPrivate();
+    void setAdditionalCaBundle(std::string pem);
+    std::string getAdditionalCaBundle() const;
     std::shared_ptr<ucf::infrastructure::network::http::INetworkHttpClient> getNetworkHttpClient() const;
 private:
     std::shared_ptr<ucf::infrastructure::network::http::INetworkHttpClient> mNetworkHttpClient;
+    mutable std::mutex mCaBundleMutex;
+    std::string mAdditionalCaBundle;
 };
 
 NetworkHttpManager::DataPrivate::DataPrivate()
     :mNetworkHttpClient(std::make_shared<ucf::infrastructure::network::libcurl::LibCurlClient>())
 {
 
+}
+
+void NetworkHttpManager::DataPrivate::setAdditionalCaBundle(std::string pem)
+{
+    const std::lock_guard lock(mCaBundleMutex);
+    mAdditionalCaBundle = std::move(pem);
+}
+
+std::string NetworkHttpManager::DataPrivate::getAdditionalCaBundle() const
+{
+    const std::lock_guard lock(mCaBundleMutex);
+    return mAdditionalCaBundle;
 }
 
 std::shared_ptr<ucf::infrastructure::network::http::INetworkHttpClient> NetworkHttpManager::DataPrivate::getNetworkHttpClient() const
@@ -65,6 +84,11 @@ NetworkHttpManager::NetworkHttpManager()
 NetworkHttpManager::~NetworkHttpManager()
 {
     SERVICE_LOG_DEBUG("NetworkHttpManager destroying, address: " << this);
+}
+
+void NetworkHttpManager::setAdditionalCaBundle(std::string pem)
+{
+    mDataPrivate->setAdditionalCaBundle(std::move(pem));
 }
 
 void NetworkHttpManager::sendHttpRestRequest(const ucf::service::network::http::HttpRestRequest& restRequest, const HttpRestResponseCallbackFunc& restResponseCallback, const std::source_location location)
@@ -144,6 +168,7 @@ void NetworkHttpManager::sendHttpRequest(std::shared_ptr<INetworkHttpHandler> ht
             httpHandler->completeResponse(metrics);
         }
     };
+    httpHandler->setCaBundlePem(mDataPrivate->getAdditionalCaBundle());
     mDataPrivate->getNetworkHttpClient()->makeGenericRequest(httpHandler->getHttpRequest(), curlHeaderCallback, curlBodyCallback, curlCompletionCallback);
 }
 /////////////////////////////////////////////////////////////////////////////////////

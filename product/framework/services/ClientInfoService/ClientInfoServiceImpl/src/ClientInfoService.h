@@ -60,6 +60,7 @@ public:
     virtual std::string getInstallDirectory() const override;
 
     void initializeAppClient() override;
+    [[nodiscard]] std::optional<std::string> getSharedDatabaseId() const override;
     virtual bool isClientInfoReady() const override;
 
     // IClientInfoNotificationSink — translate internal events to outward callbacks.

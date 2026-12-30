@@ -24,33 +24,33 @@ ContactManager::~ContactManager()
 model::PersonContactArray ContactManager::getPersonContactList() const
 {
     std::scoped_lock lock(mMutex);
-    return mSession ? mContactModel->getPersonContacts(mSession->userId) : model::PersonContactArray{};
+    return mSession ? mContactModel->getPersonContacts(mSession->userDataId) : model::PersonContactArray{};
 }
 
 model::GroupContactArray ContactManager::getGroupContactList(
     std::optional<model::IGroupContact::GroupType> groupType) const
 {
     std::scoped_lock lock(mMutex);
-    return mSession ? mContactModel->getGroupContacts(mSession->userId, groupType) : model::GroupContactArray{};
+    return mSession ? mContactModel->getGroupContacts(mSession->userDataId, groupType) : model::GroupContactArray{};
 }
 
 model::ContactRelationArray ContactManager::getContactRelations(
     std::optional<model::IContactRelation::RelationType> relationType) const
 {
     std::scoped_lock lock(mMutex);
-    return mSession ? mContactModel->getContactRelations(mSession->userId, relationType) : model::ContactRelationArray{};
+    return mSession ? mContactModel->getContactRelations(mSession->userDataId, relationType) : model::ContactRelationArray{};
 }
 
 model::IPersonContactPtr ContactManager::getPersonContact(const std::string& contactId) const
 {
     std::scoped_lock lock(mMutex);
-    return mSession ? mContactModel->getPersonContact(mSession->userId, contactId) : model::IPersonContactPtr{};
+    return mSession ? mContactModel->getPersonContact(mSession->userDataId, contactId) : model::IPersonContactPtr{};
 }
 
 model::IGroupContactPtr ContactManager::getGroupContact(const std::string& contactId) const
 {
     std::scoped_lock lock(mMutex);
-    return mSession ? mContactModel->getGroupContact(mSession->userId, contactId) : model::IGroupContactPtr{};
+    return mSession ? mContactModel->getGroupContact(mSession->userDataId, contactId) : model::IGroupContactPtr{};
 }
 
 template <typename Entries, typename Method, typename Event>
@@ -66,7 +66,7 @@ Entries ContactManager::writeContacts(const Entries& entries, Method method, Eve
             return {};
         }
         session = *mSession;
-        accepted = (mContactModel.get()->*method)(session.userId, session.dbId, entries, failures);
+        accepted = (mContactModel.get()->*method)(session.userDataId, session.dbId, entries, failures);
     }
     if (!accepted.empty() && isCurrentSession(session))
     {
@@ -148,7 +148,7 @@ bool ContactManager::startSession(const UserSession& session)
     {
         return false;
     }
-    mContactModel->prepareDirectory(session.userId, session.dbId);
+    mContactModel->prepareDirectory(session.userDataId, session.dbId);
     mSession = session;
     return true;
 }
@@ -179,7 +179,7 @@ void ContactManager::releaseSessionLocked()
 {
     if (mSession)
     {
-        mContactModel->releaseDirectory(mSession->userId);
+        mContactModel->releaseDirectory(mSession->userDataId);
         mSession.reset();
     }
 }
@@ -187,7 +187,7 @@ void ContactManager::releaseSessionLocked()
 bool ContactManager::matchesSessionLocked(const UserSession& session) const
 {
     return mSession && mSession->sessionId == session.sessionId &&
-           mSession->userId == session.userId && mSession->dbId == session.dbId;
+           mSession->userDataId == session.userDataId && mSession->dbId == session.dbId;
 }
 
 bool ContactManager::isCurrentSession(const UserSession& session) const
@@ -207,7 +207,7 @@ void ContactManager::loadContactDirectory()
             return;
         }
         session = *mSession;
-        action = mContactModel->beginLoad(session.userId);
+        action = mContactModel->beginLoad(session.userDataId);
     }
     if (action == ContactModel::LoadAction::Cached)
     {
@@ -232,7 +232,7 @@ void ContactManager::loadContactDirectory()
                     {
                         return;
                     }
-                    self->mContactModel->applyDirectoryRows(session.userId, rows);
+                    self->mContactModel->applyDirectoryRows(session.userDataId, rows);
                 }
                 if (self->isCurrentSession(session))
                 {
@@ -245,7 +245,7 @@ void ContactManager::loadContactDirectory()
 bool ContactManager::isContactDirectoryReady() const
 {
     std::scoped_lock lock(mMutex);
-    return mSession && mContactModel->isContactDirectoryReady(mSession->userId);
+    return mSession && mContactModel->isContactDirectoryReady(mSession->userDataId);
 }
 
 } // namespace ucf::service

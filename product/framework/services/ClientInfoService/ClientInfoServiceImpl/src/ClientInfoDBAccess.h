@@ -33,6 +33,8 @@ public:
 public:
     [[nodiscard]] std::optional<std::string> openSharedDatabase(const std::filesystem::path& appDataRoot) const;
 
+    [[nodiscard]] std::optional<std::string> getSharedDatabaseId() const;
+
     void               setDatabaseId(const std::string& dbId);
     const std::string& getDatabaseId() const;
 

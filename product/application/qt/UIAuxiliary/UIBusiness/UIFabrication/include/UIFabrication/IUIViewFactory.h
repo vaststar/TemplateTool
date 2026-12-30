@@ -21,8 +21,7 @@ public:
     virtual ~IUIViewFactory() = default;
 
     /**
-     * @brief Create a top-level QML window and install the standard
-     *        closing -> deleteLater handler.
+     * @brief Create a top-level QML window with the standard close handler.
      *
      * @param qmlResource        QML resource path, e.g.
      *                           "UIView/AppUpgrade/qml/UpgradeDialog.qml",
@@ -43,8 +42,7 @@ public:
 
     /**
      * @brief Wrap a QML whose root is a QQuickItem (NOT a Window) into a
-     *        top-level QQuickWindow via QQuickView, and install the standard
-     *        closing -> deleteLater handler.
+     *        top-level QQuickWindow via QQuickView with the standard close handler.
      *
      * @param qmlResource        QML resource path, e.g.
      *                           "UIView/Foo/qml/FooPanel.qml",

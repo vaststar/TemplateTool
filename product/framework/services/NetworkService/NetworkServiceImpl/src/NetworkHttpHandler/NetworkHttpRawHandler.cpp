@@ -1,6 +1,8 @@
 
 #include "NetworkHttpRawHandler.h"
 
+#include <utility>
+
 #include <ucf/infrastructure/NetworkClient/NetworkModelTypes/http/NetworkHttpTypes.h>
 #include <ucf/infrastructure/NetworkClient/NetworkModelTypes/http/NetworkHttpRequest.h>
 #include <ucf/infrastructure/NetworkClient/NetworkModelTypes/http/NetworkHttpResponse.h>
@@ -20,6 +22,7 @@ public:
     DataPrivate(const ucf::service::network::http::HttpRawRequest& restRequest, const HttpRawResponseCallbackFunc& rawResponseCallback);
     
     const ucf::infrastructure::network::http::NetworkHttpRequest& getHttpRequest() const{ return mHttpRequest;}
+    void setCaBundlePem(std::string pem){ mHttpRequest.setCaBundlePem(std::move(pem));}
     ucf::infrastructure::network::http::NetworkHttpResponse& getHttpResponse(){return mHttpResponse;}
     const ucf::service::network::http::HttpRawResponseCallbackFunc& getResponseCallback() const{return mResponseCallBack;}
 
@@ -87,6 +90,11 @@ NetworkHttpRawHandler::~NetworkHttpRawHandler()
 const ucf::infrastructure::network::http::NetworkHttpRequest& NetworkHttpRawHandler::getHttpRequest() const
 {
     return mDataPrivate->getHttpRequest();
+}
+
+void NetworkHttpRawHandler::setCaBundlePem(std::string pem)
+{
+    mDataPrivate->setCaBundlePem(std::move(pem));
 }
 
 void NetworkHttpRawHandler::setResponseHeader(int statusCode, const ucf::infrastructure::network::http::NetworkHttpHeaders& headers, std::optional<ucf::infrastructure::network::http::ResponseErrorStruct> errorData)

@@ -223,6 +223,7 @@ jobs:
             -DBUILD_STATIC_LIBS=ON \
             -DCURL_ENABLE_SSL=ON \
             -DCURL_USE_OPENSSL=ON \
+            -DUSE_APPLE_SECTRUST=ON \
             -DOPENSSL_ROOT_DIR=../deps/openssl/macosx/${{ matrix.platform_name }} \
             -DOPENSSL_INCLUDE_DIR=../deps/openssl/macosx/${{ matrix.platform_name }}/include \
             -DOPENSSL_SSL_LIBRARY=../deps/openssl/macosx/${{ matrix.platform_name }}/lib/libssl.dylib \
@@ -279,6 +280,10 @@ jobs:
           expect-static-libs: '1'    # libcurl.a
           verify-https: 'true'
           expected-ssl-backend: 'OpenSSL'
+
+      - name: Verify Apple SecTrust support
+        run: |
+          otool -L "artifact/macosx/${{ matrix.platform_name }}/lib/libcurl.dylib" | grep -F 'Security.framework/'
 
       - name: Remove OpenSSL from artifact
         run: |

@@ -1,7 +1,7 @@
 find_package(Qt6 6.12 REQUIRED COMPONENTS Test)
 
-add_executable(LogoutOffscreenTest LogoutOffscreenTest.cpp)
-target_link_libraries(LogoutOffscreenTest PRIVATE
+add_executable(GuestEntryOffscreenTest GuestEntryOffscreenTest.cpp)
+target_link_libraries(GuestEntryOffscreenTest PRIVATE
     MainUI
     AppVersionHeader
     FilePathUtils
@@ -10,16 +10,13 @@ target_link_libraries(LogoutOffscreenTest PRIVATE
     Qt6::Quick
     Qt6::Test
 )
-set_target_properties(LogoutOffscreenTest PROPERTIES FOLDER main/test)
-add_test(NAME UI.LogoutOffscreen COMMAND LogoutOffscreenTest)
-add_test(NAME UI.OnboardingNoRememberedAccountOffscreen COMMAND LogoutOffscreenTest)
-add_test(NAME UI.OnboardingRestoreFailureOffscreen COMMAND LogoutOffscreenTest)
-set_tests_properties(UI.LogoutOffscreen UI.OnboardingNoRememberedAccountOffscreen
-    UI.OnboardingRestoreFailureOffscreen PROPERTIES TIMEOUT 60)
-set_tests_properties(UI.OnboardingNoRememberedAccountOffscreen PROPERTIES
-    ENVIRONMENT "TT_ONBOARDING_TEST_SCENARIO=no-remembered-account")
-set_tests_properties(UI.OnboardingRestoreFailureOffscreen PROPERTIES
-    ENVIRONMENT "TT_ONBOARDING_TEST_SCENARIO=restore-failure")
+set_target_properties(GuestEntryOffscreenTest PROPERTIES FOLDER main/test)
+add_test(NAME UI.GuestEntryOffscreen COMMAND GuestEntryOffscreenTest)
+add_test(NAME UI.GuestRestoreOffscreen COMMAND GuestEntryOffscreenTest)
+add_test(NAME UI.GuestMissingDataOffscreen COMMAND GuestEntryOffscreenTest)
+set_tests_properties(UI.GuestEntryOffscreen UI.GuestRestoreOffscreen UI.GuestMissingDataOffscreen PROPERTIES TIMEOUT 60)
+set_tests_properties(UI.GuestRestoreOffscreen PROPERTIES ENVIRONMENT "TT_GUEST_TEST_SCENARIO=restore")
+set_tests_properties(UI.GuestMissingDataOffscreen PROPERTIES ENVIRONMENT "TT_GUEST_TEST_SCENARIO=missing-data")
 
 if(APPLE)
     find_package(Qt6 6.12 REQUIRED COMPONENTS Network)

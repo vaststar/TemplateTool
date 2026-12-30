@@ -1,13 +1,8 @@
 #include "Onboarding/OnboardingController.h"
 
 #include <cstdlib>
-#include <optional>
-#include <utility>
 
 #include <QCoreApplication>
-#include <QThread>
-#include <QTimer>
-#include <QUuid>
 
 #include <UIEvents/UIAccountSessionEvents.h>
 #include <UIViewModelSignalBridge/emitters/AccountViewModelEmitter.h>
@@ -23,24 +18,19 @@ OnboardingController::OnboardingController(QObject* parent)
 
 OnboardingController::~OnboardingController() = default;
 
-bool OnboardingController::loginRequired() const
+bool OnboardingController::opening() const
 {
-    return mLoginStage == LoginStage::Manual;
+    return mPendingOperation != PendingOperation::None;
 }
 
-bool OnboardingController::signInStarted() const
+bool OnboardingController::authenticating() const
 {
-    return mLoginStage == LoginStage::SigningIn;
+    return mPendingOperation == PendingOperation::SignIn;
 }
 
-QVariantList OnboardingController::profiles() const
+bool OnboardingController::restoring() const
 {
-    return mProfiles;
-}
-
-QString OnboardingController::preferredProfileId() const
-{
-    return mPreferredProfileId;
+    return mPendingOperation == PendingOperation::Restore;
 }
 
 QString OnboardingController::message() const
@@ -50,106 +40,153 @@ QString OnboardingController::message() const
 
 void OnboardingController::init()
 {
-    listenUIEvents<UIAccountSignOutRequestedEvent>();
     const auto factory = getViewModelFactory();
     mAccountViewModel = factory ? factory->createAccountViewModelInstance() : nullptr;
     if (!mAccountViewModel)
     {
-        UIVIEW_LOG_ERROR("Unable to initialize local sign-in");
+        UIVIEW_LOG_ERROR("Unable to initialize guest entry");
         QCoreApplication::exit(EXIT_FAILURE);
         return;
     }
 
     using UIViewModelSignalBridge::AccountViewModelEmitter;
-    mAccountViewModelEmitter = std::shared_ptr<AccountViewModelEmitter>(
-        new AccountViewModelEmitter, [](AccountViewModelEmitter* emitter) {
-            if (emitter->thread() == QThread::currentThread())
-            {
-                delete emitter;
-            }
-            else
-            {
-                emitter->deleteLater();
-            }
-        });
-    connect(mAccountViewModelEmitter.get(), &AccountViewModelEmitter::signals_onAutoLoginEvent,
-            this, &OnboardingController::onAutoLoginEvent, Qt::QueuedConnection);
-    connect(mAccountViewModelEmitter.get(), &AccountViewModelEmitter::signals_onLoginFinished,
-            this, &OnboardingController::onLoginFinished, Qt::QueuedConnection);
-    mAccountViewModel->registerCallback(mAccountViewModelEmitter);
-    mAccountViewModel->initViewModel();
-    mAwaitingAutoLogin = true;
-    mAccountViewModel->tryAutoLogin();
+    mAccountViewModelEmitter = AccountViewModelEmitter::create();
+    connect(mAccountViewModelEmitter.get(), &AccountViewModelEmitter::signals_onUserDataOpenFinished,
+            this, &OnboardingController::onUserDataOpenFinished, Qt::QueuedConnection);
+    connect(mAccountViewModelEmitter.get(), &AccountViewModelEmitter::signals_onRemoteSignInFinished,
+            this, &OnboardingController::onRemoteSignInFinished, Qt::QueuedConnection);
+    if (mRestoreAtStartup)
+    {
+        mPendingOperation = PendingOperation::Restore;
+        listenUIEvents<UIStartupSessionFinishedEvent>();
+        emit openingChanged();
+    }
 }
 
 bool OnboardingController::event(QEvent* event)
 {
-    if (event->type() != UIAccountSignOutRequestedEvent::eventType())
+    if (event->type() == UIStartupSessionFinishedEvent::eventType())
     {
-        return UIViewController::event(event);
-    }
-
-    if (!mSignedIn)
-    {
+        if (restoring())
+        {
+            onUserDataOpenFinished(static_cast<UIStartupSessionFinishedEvent*>(event)->result);
+        }
         return true;
     }
+    return UIViewController::event(event);
+}
 
-    using commonHead::viewModels::AccountLogoutResult;
-    using Result = UIAccountSignOutFinishedEvent::Result;
-    const auto result = mAccountViewModel->logout();
-    if (result != AccountLogoutResult::SignedOut)
+void OnboardingController::enterGuest()
+{
+    if (!mAccountViewModel || opening())
     {
-        UIVIEW_LOG_WARN("Could not sign out, result: " << static_cast<int>(result));
-        sendUIEvent<UIAccountSignOutFinishedEvent>(
-            result == AccountLogoutResult::Busy ? Result::Busy : Result::Failed);
-        return true;
+        return;
     }
-
-    mSignedIn = false;
     setMessage({});
-    showLoginForm();
-    emit loginFormReset();
-    emit showRequested();
-    sendUIEvent<UIAccountSignOutFinishedEvent>(Result::SignedOut);
-    return true;
+    mOpenMainWindowOnSuccess = !mAccountViewModel->currentUserDataId();
+    mPendingOperation = PendingOperation::EnterGuest;
+    emit openingChanged();
+    mAccountViewModel->enterGuest([emitter = mAccountViewModelEmitter](auto result) {
+        emit emitter->signals_onUserDataOpenFinished(result);
+    });
 }
 
-void OnboardingController::onAutoLoginEvent(commonHead::viewModels::AccountAutoLoginEvent event)
+void OnboardingController::submitRemoteSignIn(bool registering, const QString& email, const QString& password,
+                                               const QString& displayName)
 {
-    using commonHead::viewModels::AccountAutoLoginEvent;
-    if (!mAwaitingAutoLogin)
+    if (!mAccountViewModel || opening())
     {
         return;
-    }
-    if (event == AccountAutoLoginEvent::Started)
-    {
-        setLoginStage(LoginStage::SigningIn);
-        return;
-    }
-    mAwaitingAutoLogin = false;
-    if (event == AccountAutoLoginEvent::SignedIn)
-    {
-        UIVIEW_LOG_INFO("Startup auto-login succeeded");
-        finishSignIn();
-        return;
-    }
-    if (event != AccountAutoLoginEvent::NoRememberedAccount)
-    {
-        const auto* reason = event == AccountAutoLoginEvent::Busy
-            ? "account service is busy" : "could not restore the session";
-        UIVIEW_LOG_WARN("Startup auto-login failed: " << reason);
-        setMessage(tr("Automatic sign-in failed. Sign in to continue."));
     }
 
-    showLoginForm();
+    setMessage({});
+    mOpenMainWindowOnSuccess = !mAccountViewModel->currentUserDataId();
+    mPendingOperation = PendingOperation::SignIn;
+    emit openingChanged();
+    const auto complete = [emitter = mAccountViewModelEmitter](auto result) {
+        emit emitter->signals_onRemoteSignInFinished(result);
+    };
+    if (registering)
+    {
+        mAccountViewModel->registerAndSignIn(email.trimmed().toStdString(), password.toStdString(),
+                                             displayName.trimmed().toStdString(), complete);
+    }
+    else
+    {
+        mAccountViewModel->signIn(email.trimmed().toStdString(), password.toStdString(), complete);
+    }
 }
 
-void OnboardingController::setLoginStage(LoginStage stage)
+void OnboardingController::clearMessage()
 {
-    if (mLoginStage != stage)
+    setMessage({});
+}
+
+void OnboardingController::onUserDataOpenFinished(commonHead::viewModels::UserDataOpenResult result)
+{
+    using commonHead::viewModels::UserDataOpenResult;
+    const bool wasRestoring = restoring();
+    mPendingOperation = PendingOperation::None;
+    emit openingChanged();
+    if (result == UserDataOpenResult::Opened && mAccountViewModel->currentUserDataId())
     {
-        mLoginStage = stage;
-        emit loginStageChanged();
+        if (wasRestoring)
+        {
+            emit closeRequested();
+        }
+        else
+        {
+            finishOpening();
+        }
+    }
+    else if (result == UserDataOpenResult::SignInRequired)
+    {
+        setMessage(tr("Please sign in again to restore your account."));
+    }
+    else if (result == UserDataOpenResult::VerificationFailed)
+    {
+        setMessage(tr("Could not verify your account. Please sign in again."));
+    }
+    else if (result != UserDataOpenResult::NothingToRestore)
+    {
+        if (result == UserDataOpenResult::Busy)
+        {
+            setMessage(tr("The app is busy. Try again."));
+        }
+        else
+        {
+            setMessage(wasRestoring ? tr("Could not restore your local data.") : tr("Could not open your local data."));
+        }
+    }
+}
+
+void OnboardingController::onRemoteSignInFinished(commonHead::viewModels::RemoteSignInResult result)
+{
+    using Result = commonHead::viewModels::RemoteSignInResult;
+    mPendingOperation = PendingOperation::None;
+    emit openingChanged();
+    switch (result)
+    {
+    case Result::SignedIn:
+        finishOpening();
+        return;
+    case Result::Busy: setMessage(tr("The app is busy. Try again.")); break;
+    case Result::AlreadySignedIn: setMessage(tr("Sign out before signing in to another account.")); break;
+    case Result::InvalidInput: setMessage(tr("Check the email and password and try again.")); break;
+    case Result::InvalidCredentials: setMessage(tr("The email or password is incorrect.")); break;
+    case Result::EmailTaken:
+        emit signInRequired();
+        setMessage(tr("This email already has an account. Sign in to continue."));
+        break;
+    case Result::AccountDisabled: setMessage(tr("This account is disabled.")); break;
+    case Result::RateLimited: setMessage(tr("Too many attempts. Try again later.")); break;
+    case Result::ServerUnavailable: setMessage(tr("Could not connect to the account service.")); break;
+    case Result::LocalDataUnavailable: setMessage(tr("Could not open the account's local data.")); break;
+    case Result::RegisteredSignInRequired:
+        emit signInRequired();
+        setMessage(tr("Account created. Sign in to continue."));
+        break;
+    case Result::Failed: setMessage(tr("Could not complete the account request. Try again.")); break;
     }
 }
 
@@ -162,124 +199,11 @@ void OnboardingController::setMessage(const QString& message)
     }
 }
 
-void OnboardingController::showLoginForm()
+void OnboardingController::finishOpening()
 {
-    refreshLoginProfiles();
-    setLoginStage(LoginStage::Manual);
-    UIVIEW_LOG_INFO("Local sign-in window shown");
-}
-
-void OnboardingController::finishSignIn()
-{
-    mSignedIn = true;
-    QTimer::singleShot(0, this, [this]() {
-        // Show the main window before hiding Onboarding.
-        sendUIEvent<UIAccountSignedInEvent>();
-        if (mSignedIn)
-        {
-            emit hideRequested();
-        }
-    });
-}
-
-void OnboardingController::refreshLoginProfiles(const QString& preferredProfileId)
-{
-    const auto accounts = mAccountViewModel->listAccounts();
-    QVariantList profiles;
-    profiles.reserve(accounts.size());
-    for (const auto& account : accounts)
+    if (mOpenMainWindowOnSuccess)
     {
-        const auto userId = QString::fromStdString(account.userId);
-        auto label = userId;
-        for (const auto* field : {&account.displayName, &account.username, &account.email})
-        {
-            if (*field)
-            {
-                const auto text = QString::fromStdString(**field).trimmed();
-                if (!text.isEmpty())
-                {
-                    label = text;
-                    break;
-                }
-            }
-        }
-        profiles.push_back(QVariantMap{
-            {QStringLiteral("userId"), userId},
-            {QStringLiteral("label"), label},
-        });
+        sendUIEvent<UIUserSessionOpenedEvent>();
     }
-    if (mProfiles != profiles)
-    {
-        mProfiles = std::move(profiles);
-        emit profilesChanged();
-    }
-    if (mPreferredProfileId != preferredProfileId)
-    {
-        mPreferredProfileId = preferredProfileId;
-        emit preferredProfileIdChanged();
-    }
-}
-
-void OnboardingController::createLocalProfile(const QString& displayName)
-{
-    if (!mAccountViewModel || mSignedIn || !loginRequired())
-    {
-        return;
-    }
-    const auto name = displayName.trimmed();
-    const auto profileId = mAccountViewModel->createProfile(
-        name.isEmpty() ? std::nullopt : std::optional{name.toStdString()});
-    if (!profileId)
-    {
-        setMessage(tr("Could not create a local profile."));
-        return;
-    }
-
-    refreshLoginProfiles(QString::fromStdString(*profileId));
-    setMessage({});
-}
-
-void OnboardingController::clearMessage()
-{
-    setMessage({});
-}
-
-void OnboardingController::login(const QString& profileId, bool remember)
-{
-    if (!mAccountViewModel || mSignedIn || !loginRequired() || profileId.isEmpty())
-    {
-        return;
-    }
-
-    mPendingProfileId = profileId;
-    mPendingLoginRequestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    setLoginStage(LoginStage::SigningIn);
-    setMessage({});
-    mAccountViewModel->login(profileId.toStdString(), remember, mPendingLoginRequestId.toStdString());
-}
-
-void OnboardingController::onLoginFinished(const QString& requestId, commonHead::viewModels::AccountLoginResult result)
-{
-    if (mPendingLoginRequestId.isEmpty() || mPendingLoginRequestId != requestId)
-    {
-        return;
-    }
-
-    mPendingLoginRequestId.clear();
-    const auto profileId = std::exchange(mPendingProfileId, {});
-    using commonHead::viewModels::AccountLoginResult;
-    const bool signedIn = result == AccountLoginResult::SignedIn || result == AccountLoginResult::SignedInRememberFailed;
-    if (!signedIn || mAccountViewModel->currentAccount() != profileId.toStdString())
-    {
-        setMessage(tr("Could not sign in. Try again."));
-        setLoginStage(LoginStage::Manual);
-        return;
-    }
-    if (result == AccountLoginResult::SignedInRememberFailed)
-    {
-        UIVIEW_LOG_WARN("Signed in, but could not save the remember setting");
-    }
-
-    UIVIEW_LOG_INFO("Local sign-in succeeded");
-    finishSignIn();
+    emit closeRequested();
 }
