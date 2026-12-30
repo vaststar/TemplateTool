@@ -99,7 +99,7 @@ void ContactService::initService()
             accountService->registerCallback(self);
             if (auto session = accountService->currentSession())
             {
-                onUserSessionOpened(*session);
+                onAccountSessionStarted(*session);
             }
         }
         else
@@ -160,20 +160,18 @@ void ContactService::onCoreFrameworkExit()
     SERVICE_LOG_DEBUG("CoreFramework exit notification received");
 }
 
-void ContactService::onAccountSessionChanged(const std::optional<AccountSession>& previous,
-                                      const std::optional<AccountSession>& current, AccountSessionChange)
+void ContactService::onAccountSessionEnded(const AccountSession& session, AccountSessionEndReason)
 {
-    if (previous)
-    {
-        onUserSessionClosed(*previous);
-    }
-    if (current)
-    {
-        onUserSessionOpened(*current);
-    }
+    releaseSession(session);
 }
 
-void ContactService::onUserSessionOpened(const AccountSession& session)
+void ContactService::onAccountSessionSwitched(const AccountSession& previous, const AccountSession& current)
+{
+    releaseSession(previous);
+    onAccountSessionStarted(current);
+}
+
+void ContactService::onAccountSessionStarted(const AccountSession& session)
 {
     if (session.account.id.empty() || session.id.empty() || session.dbId.empty())
     {
@@ -215,7 +213,7 @@ void ContactService::onUserSessionOpened(const AccountSession& session)
     manager.loadContactDirectory();
 }
 
-void ContactService::onUserSessionClosed(const AccountSession& session)
+void ContactService::releaseSession(const AccountSession& session)
 {
     {
         std::scoped_lock lock(mDataPrivate->mSubscriptionMutex);

@@ -88,7 +88,7 @@ void MiniAppService::initService()
             account->registerCallback(self);
             if (const auto session = account->currentSession())
             {
-                onUserSessionOpened(*session);
+                onAccountSessionStarted(*session);
             }
         }
     }
@@ -135,25 +135,23 @@ void MiniAppService::onCoreFrameworkExit()
     SERVICE_LOG_DEBUG("CoreFramework exit notification received");
 }
 
-void MiniAppService::onAccountSessionChanged(const std::optional<AccountSession>& previous,
-                                      const std::optional<AccountSession>& current, AccountSessionChange)
+void MiniAppService::onAccountSessionEnded(const AccountSession& session, AccountSessionEndReason)
 {
-    if (previous)
-    {
-        onUserSessionClosed(*previous);
-    }
-    if (current)
-    {
-        onUserSessionOpened(*current);
-    }
+    releaseSession(session);
 }
 
-void MiniAppService::onUserSessionOpened(const AccountSession& session)
+void MiniAppService::onAccountSessionSwitched(const AccountSession& previous, const AccountSession& current)
+{
+    releaseSession(previous);
+    onAccountSessionStarted(current);
+}
+
+void MiniAppService::onAccountSessionStarted(const AccountSession& session)
 {
     mDataPrivate->getMiniAppManager().onUserSessionOpened(session);
 }
 
-void MiniAppService::onUserSessionClosed(const AccountSession& session)
+void MiniAppService::releaseSession(const AccountSession& session)
 {
     if (mDataPrivate->getMiniAppManager().onUserSessionClosed(session))
     {

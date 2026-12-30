@@ -78,25 +78,37 @@ bool AccountManager::post(WorkerTask task)
 void AccountManager::startCommand(WorkerTask task, CommandError onError)
 {
     if (!post([task = std::move(task), onError](AccountManager& self) {
-        if (self.mBusy)
+        if (self.mCommandInProgress)
         {
             onError(AccountError::Busy);
             return;
         }
-        self.mBusy = true;
+        self.mCommandInProgress = true;
         try
         {
             task(self);
         }
         catch (...)
         {
-            self.mBusy = false;
+            self.finishCommand();
             onError(AccountError::Failed);
         }
     }))
     {
         onError(AccountError::Failed);
     }
+}
+
+void AccountManager::finishCommand() noexcept
+{
+    mCommandInProgress = false;
+}
+
+template <typename T>
+void AccountManager::finishCommand(const AccountCompletion<T>& complete, AccountResult<T> result) noexcept
+{
+    finishCommand();
+    deliver(complete, std::move(result));
 }
 
 void AccountManager::readLastAccountId(AccountCompletion<std::optional<AccountId>> complete)
@@ -117,15 +129,15 @@ void AccountManager::signInAsGuest(SignInCompletion complete)
         {
             if (current->account.kind == AccountKind::Guest)
             {
-                self.finishSignIn(complete, *current);
+                self.finishCommand<AccountSession>(complete, *current);
             }
             else
             {
-                self.finishSignIn(complete, AccountError::AlreadySignedIn);
+                self.finishCommand<AccountSession>(complete, AccountError::AlreadySignedIn);
             }
             return;
         }
-        self.finishSignIn(complete, self.activate(self.mModel->prepareGuest()));
+        self.finishCommand(complete, self.activate(self.mModel->prepareGuest()));
     }, [complete](AccountError error) { deliver<AccountSession>(complete, error); });
 }
 
@@ -134,7 +146,7 @@ void AccountManager::signIn(SignInInput input, SignInCompletion complete)
     startCommand([input = std::move(input), complete](AccountManager& self) {
         if (const auto current = self.currentSession(); current && current->account.kind == AccountKind::Registered)
         {
-            self.finishSignIn(complete, AccountError::AlreadySignedIn);
+            self.finishCommand<AccountSession>(complete, AccountError::AlreadySignedIn);
             return;
         }
         if (const auto* password = std::get_if<PasswordSignIn>(&input))
@@ -152,7 +164,7 @@ void AccountManager::signInWithPassword(const PasswordSignIn& input, const SignI
 {
     if (input.email.empty() || input.password.empty())
     {
-        finishSignIn(complete, AccountError::InvalidInput);
+        finishCommand<AccountSession>(complete, AccountError::InvalidInput);
         return;
     }
     mAdapter.login(input.email, input.password, [weak = weak_from_this(), complete](adapter::AccountLoginResult response) {
@@ -161,7 +173,7 @@ void AccountManager::signInWithPassword(const PasswordSignIn& input, const SignI
             self->post([complete, response = std::move(response)](AccountManager& manager) mutable {
                 if (const auto* error = std::get_if<adapter::AccountError>(&response))
                 {
-                    manager.finishSignIn(complete, accountError(error->kind));
+                    manager.finishCommand<AccountSession>(complete, accountError(error->kind));
                     return;
                 }
                 try
@@ -169,11 +181,11 @@ void AccountManager::signInWithPassword(const PasswordSignIn& input, const SignI
                     auto login = std::get<adapter::AccountLogin>(std::move(response));
                     auto prepared = manager.mModel->preparePasswordSignIn(registeredAccount(std::move(login.user)),
                         accountCredentials(std::move(login.tokens)));
-                    manager.finishSignIn(complete, manager.activate(std::move(prepared)));
+                    manager.finishCommand(complete, manager.activate(std::move(prepared)));
                 }
                 catch (...)
                 {
-                    manager.finishSignIn(complete, AccountError::Failed);
+                    manager.finishCommand<AccountSession>(complete, AccountError::Failed);
                 }
             });
         }
@@ -184,7 +196,7 @@ void AccountManager::signInWithSavedCredential(const SavedSignIn& input, const S
 {
     if (input.accountId == GuestAccountId || !isAccountId(input.accountId))
     {
-        finishSignIn(complete, AccountError::InvalidInput);
+        finishCommand<AccountSession>(complete, AccountError::InvalidInput);
         return;
     }
 
@@ -194,17 +206,11 @@ void AccountManager::signInWithSavedCredential(const SavedSignIn& input, const S
     {
         selection = ActiveSelection{session->account.id, session->id};
     }
-    finishSignIn(complete, std::move(result));
+    finishCommand(complete, std::move(result));
     if (selection)
     {
         refreshInBackground(std::move(*selection));
     }
-}
-
-void AccountManager::finishSignIn(const SignInCompletion& complete, AccountResult<AccountSession> result)
-{
-    mBusy = false;
-    deliver(complete, std::move(result));
 }
 
 AccountResult<AccountSession> AccountManager::activate(AccountResult<AccountId> prepared)
@@ -215,30 +221,30 @@ AccountResult<AccountSession> AccountManager::activate(AccountResult<AccountId> 
     }
     const auto previous = currentSession();
     ActiveSelection selection{std::get<AccountId>(std::move(prepared)), utilities::UUIDUtils::generateUUID()};
-    auto result = mModel->activateAccount(selection.accountId,
+    auto result = mModel->activateAccount(selection.accountId, selection.sessionId,
         previous ? std::optional{previous->account.id} : std::nullopt);
     if (const auto* error = std::get_if<AccountError>(&result))
     {
         if (previous && !currentSession())
         {
-            publishSession(previous, std::nullopt, AccountSessionChange::SignedOut);
+            publishSessionEnded(*previous, AccountSessionEndReason::DataUnavailable);
         }
         return *error;
     }
 
-    publishSession(previous, std::move(selection), AccountSessionChange::SignedIn);
-    return *currentSession();
+    publishActivation(previous, std::move(selection), std::get<AccountSession>(result));
+    return result;
 }
 
 void AccountManager::refreshInBackground(ActiveSelection selection)
 {
-    const auto refresh = mModel->refreshToken(selection.accountId);
-    if (!refresh)
-    {
-        return;
-    }
     try
     {
+        const auto refresh = mModel->refreshToken(selection.accountId);
+        if (!refresh)
+        {
+            return;
+        }
         mAdapter.refresh(adapter::RefreshToken{*refresh},
             [weak = weak_from_this(), selection = std::move(selection)](auto result) {
                 if (const auto self = weak.lock())
@@ -277,9 +283,18 @@ void AccountManager::finishRefresh(const ActiveSelection& selection,
     const auto error = std::get<adapter::AccountError>(result).kind;
     if (error == adapter::AccountErrorKind::InvalidRefreshToken || error == adapter::AccountErrorKind::AccountDisabled)
     {
-        const auto previous = currentSession();
-        static_cast<void>(mModel->endAccount(selection.accountId, AccountSessionChange::CredentialsRejected));
-        publishSession(previous, std::nullopt, AccountSessionChange::CredentialsRejected);
+        const auto session = currentSession();
+        static_cast<void>(mModel->endAccount(selection.accountId, AccountSessionEndReason::CredentialsRejected));
+        if (session)
+        {
+            publishSessionEnded(*session, AccountSessionEndReason::CredentialsRejected);
+        }
+        else
+        {
+            // The model no longer has a session to report.
+            std::scoped_lock lock(mSessionMutex);
+            mActiveSelection.reset();
+        }
     }
 }
 
@@ -290,8 +305,7 @@ void AccountManager::registerAccount(Registration input, AccountCompletion<Accou
         const auto& [email, password] = input.credentials;
         if ((active && active->account.kind == AccountKind::Registered) || email.empty() || password.empty())
         {
-            self.mBusy = false;
-            deliver<Account>(complete, active && active->account.kind == AccountKind::Registered
+            self.finishCommand<Account>(complete, active && active->account.kind == AccountKind::Registered
                 ? AccountError::AlreadySignedIn : AccountError::InvalidInput);
             return;
         }
@@ -300,14 +314,19 @@ void AccountManager::registerAccount(Registration input, AccountCompletion<Accou
                 if (const auto manager = weak.lock())
                 {
                     manager->post([complete, response = std::move(response)](AccountManager& worker) mutable {
-                        worker.mBusy = false;
                         if (const auto* error = std::get_if<adapter::AccountError>(&response))
                         {
-                            deliver<Account>(complete, accountError(error->kind));
+                            worker.finishCommand<Account>(complete, accountError(error->kind));
+                            return;
                         }
-                        else
+                        try
                         {
-                            deliver<Account>(complete, registeredAccount(std::get<adapter::AccountUser>(std::move(response))));
+                            auto account = registeredAccount(std::get<adapter::AccountUser>(std::move(response)));
+                            worker.finishCommand<Account>(complete, std::move(account));
+                        }
+                        catch (...)
+                        {
+                            worker.finishCommand<Account>(complete, AccountError::Failed);
                         }
                     });
                 }
@@ -318,9 +337,7 @@ void AccountManager::registerAccount(Registration input, AccountCompletion<Accou
 void AccountManager::signOut(AccountCompletion<std::monostate> complete)
 {
     startCommand([complete](AccountManager& self) {
-        const auto result = self.endSession();
-        self.mBusy = false;
-        deliver(complete, result);
+        self.finishCommand(complete, self.endSession());
     }, [complete](AccountError error) { deliver<std::monostate>(complete, error); });
 }
 
@@ -331,13 +348,13 @@ AccountResult<std::monostate> AccountManager::endSession()
     {
         return AccountError::NoSession;
     }
-    auto ended = mModel->endAccount(previous->account.id, AccountSessionChange::SignedOut);
+    auto ended = mModel->endAccount(previous->account.id, AccountSessionEndReason::SignedOut);
     if (const auto* error = std::get_if<AccountError>(&ended))
     {
         return *error;
     }
 
-    publishSession(previous, std::nullopt, AccountSessionChange::SignedOut);
+    publishSessionEnded(*previous, AccountSessionEndReason::SignedOut);
     auto token = std::get<std::optional<std::string>>(std::move(ended));
     if (token)
     {
@@ -364,20 +381,43 @@ void AccountManager::requestLogout(std::string refreshToken) const
     }
 }
 
-void AccountManager::publishSession(const std::optional<AccountSession>& previous,
-                                    std::optional<ActiveSelection> selection, AccountSessionChange change)
+void AccountManager::publishActivation(const std::optional<AccountSession>& previous, ActiveSelection selection,
+                                       const AccountSession& current)
 {
-    std::optional<AccountSession> current;
     std::shared_ptr<IAccountNotificationSink> sink;
     {
         std::scoped_lock lock(mSessionMutex);
         mActiveSelection = std::move(selection);
-        current = currentSessionLocked();
         sink = mSink.lock();
     }
     if (sink)
     {
-        try { sink->onAccountSessionChanged(previous, current, change); } catch (...) {}
+        try
+        {
+            if (previous)
+            {
+                sink->onAccountSessionSwitched(*previous, current);
+            }
+            else
+            {
+                sink->onAccountSessionStarted(current);
+            }
+        }
+        catch (...) {}
+    }
+}
+
+void AccountManager::publishSessionEnded(const AccountSession& session, AccountSessionEndReason reason)
+{
+    std::shared_ptr<IAccountNotificationSink> sink;
+    {
+        std::scoped_lock lock(mSessionMutex);
+        mActiveSelection.reset();
+        sink = mSink.lock();
+    }
+    if (sink)
+    {
+        try { sink->onAccountSessionEnded(session, reason); } catch (...) {}
     }
 }
 

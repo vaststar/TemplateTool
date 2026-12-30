@@ -31,9 +31,11 @@ public:
 
 private:
     void init() override;
-    void onAccountSessionChanged(const std::optional<ucf::service::AccountSession>& previous,
-                                 const std::optional<ucf::service::AccountSession>& current,
-                                 ucf::service::AccountSessionChange change) override;
+    void onAccountSessionStarted(const ucf::service::AccountSession& session) override;
+    void onAccountSessionEnded(const ucf::service::AccountSession& session,
+                               ucf::service::AccountSessionEndReason reason) override;
+    void onAccountSessionSwitched(const ucf::service::AccountSession& previous,
+                                  const ucf::service::AccountSession& current) override;
 
     [[nodiscard]] ucf::service::SignInCompletion signInCompletion(AccountSignInKind kind, bool created = false);
     void finishSignIn(AccountSignInKind kind, const AccountSignInResult& result);

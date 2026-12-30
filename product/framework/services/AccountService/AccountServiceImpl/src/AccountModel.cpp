@@ -86,7 +86,7 @@ AccountResult<AccountId> AccountModel::preparePasswordSignIn(Account account, Ac
     return cacheAccount({std::move(account), std::move(dbId), std::move(credentials), true});
 }
 
-AccountResult<std::monostate> AccountModel::activateAccount(const AccountId& id,
+AccountResult<AccountSession> AccountModel::activateAccount(const AccountId& id, const SessionId& sessionId,
                                                            const std::optional<AccountId>& previousId)
 {
     const auto candidate = findAccount(id);
@@ -131,17 +131,17 @@ AccountResult<std::monostate> AccountModel::activateAccount(const AccountId& id,
         std::scoped_lock lock(mMutex);
         mAccounts.at(id).needsSave = false;
     }
-    return std::monostate{};
+    return AccountSession{candidate->account, sessionId, *candidate->dbId};
 }
 
-AccountResult<std::optional<std::string>> AccountModel::endAccount(const AccountId& id, AccountSessionChange reason)
+AccountResult<std::optional<std::string>> AccountModel::endAccount(const AccountId& id, AccountSessionEndReason reason)
 {
     auto state = findAccount(id);
     if (!state || !state->dbId)
     {
         return AccountError::NoSession;
     }
-    const bool rejected = reason == AccountSessionChange::CredentialsRejected;
+    const bool rejected = reason == AccountSessionEndReason::CredentialsRejected;
     std::optional<std::string> refresh;
     if (state->credentials)
     {

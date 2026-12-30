@@ -37,8 +37,9 @@ private:
     void initService() override;
     void deinitService() override;
     void onCoreFrameworkExit() override;
-    void onAccountSessionChanged(const std::optional<AccountSession>& previous,
-                                 const std::optional<AccountSession>& current, AccountSessionChange change) override;
+    void onAccountSessionStarted(const AccountSession& session) override;
+    void onAccountSessionEnded(const AccountSession& session, AccountSessionEndReason reason) override;
+    void onAccountSessionSwitched(const AccountSession& previous, const AccountSession& current) override;
 
     const framework::ICoreFrameworkWPtr mCoreFramework;
     const std::shared_ptr<AccountManager> mManager;

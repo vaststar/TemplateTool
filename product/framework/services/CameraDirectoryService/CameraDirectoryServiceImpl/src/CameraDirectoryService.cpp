@@ -93,7 +93,7 @@ void CameraDirectoryService::initService()
             accountService->registerCallback(self);
             if (const auto session = accountService->currentSession())
             {
-                onUserSessionOpened(*session);
+                onAccountSessionStarted(*session);
             }
         }
         else
@@ -144,25 +144,23 @@ void CameraDirectoryService::onCoreFrameworkExit()
     SERVICE_LOG_DEBUG("CoreFramework exit notification received");
 }
 
-void CameraDirectoryService::onAccountSessionChanged(const std::optional<AccountSession>& previous,
-                                      const std::optional<AccountSession>& current, AccountSessionChange)
+void CameraDirectoryService::onAccountSessionEnded(const AccountSession& session, AccountSessionEndReason)
 {
-    if (previous)
-    {
-        onUserSessionClosed(*previous);
-    }
-    if (current)
-    {
-        onUserSessionOpened(*current);
-    }
+    releaseSession(session);
 }
 
-void CameraDirectoryService::onUserSessionOpened(const AccountSession& session)
+void CameraDirectoryService::onAccountSessionSwitched(const AccountSession& previous, const AccountSession& current)
+{
+    releaseSession(previous);
+    onAccountSessionStarted(current);
+}
+
+void CameraDirectoryService::onAccountSessionStarted(const AccountSession& session)
 {
     mDataPrivate->getManager().onUserSessionOpened(session);
 }
 
-void CameraDirectoryService::onUserSessionClosed(const AccountSession& session)
+void CameraDirectoryService::releaseSession(const AccountSession& session)
 {
     mDataPrivate->getManager().onUserSessionClosed(session);
 }

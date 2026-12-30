@@ -50,7 +50,7 @@ public:
     void finishGuest()
     {
         session = guestSession;
-        fireNotification(&IAccountServiceCallback::onAccountSessionChanged, std::optional<AccountSession>{}, session, ucf::service::AccountSessionChange::SignedIn);
+        fireNotification(&IAccountServiceCallback::onAccountSessionStarted, *session);
         std::exchange(entry, {})(*session);
     }
 
@@ -62,7 +62,8 @@ public:
             return;
         }
         const auto ended = std::exchange(session, std::nullopt);
-        fireNotification(&IAccountServiceCallback::onAccountSessionChanged, ended, session, ucf::service::AccountSessionChange::SignedOut);
+        REQUIRE(ended);
+        fireNotification(&IAccountServiceCallback::onAccountSessionEnded, *ended, ucf::service::AccountSessionEndReason::SignedOut);
         complete(std::monostate{});
     }
 

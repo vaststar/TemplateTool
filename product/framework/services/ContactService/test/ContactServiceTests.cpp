@@ -114,8 +114,16 @@ class TestAccountSessions final
 public:
     void publishSession(const std::string& dataId)
     {
-        mSession = ucf::service::AccountSession{{dataId, ucf::service::AccountKind::Registered, {}}, std::to_string(++mSessionCount), "user:" + dataId};
-        fireNotification(&ucf::service::IAccountServiceCallback::onAccountSessionChanged, std::optional<ucf::service::AccountSession>{}, mSession, ucf::service::AccountSessionChange::SignedIn);
+        const ucf::service::AccountSession current{{dataId, ucf::service::AccountKind::Registered, {}}, std::to_string(++mSessionCount), "user:" + dataId};
+        const auto previous = std::exchange(mSession, current);
+        if (previous)
+        {
+            fireNotification(&ucf::service::IAccountServiceCallback::onAccountSessionSwitched, *previous, current);
+        }
+        else
+        {
+            fireNotification(&ucf::service::IAccountServiceCallback::onAccountSessionStarted, current);
+        }
     }
 
     std::string getServiceName() const override { return "TestAccountSessions"; }
@@ -134,7 +142,7 @@ public:
     {
         if (const auto ended = std::exchange(mSession, std::nullopt))
         {
-            fireNotification(&ucf::service::IAccountServiceCallback::onAccountSessionChanged, ended, mSession, ucf::service::AccountSessionChange::SignedOut);
+            fireNotification(&ucf::service::IAccountServiceCallback::onAccountSessionEnded, *ended, ucf::service::AccountSessionEndReason::SignedOut);
             done(std::monostate{});
             return;
         }
@@ -508,8 +516,10 @@ TEST_CASE("ContactService ignores a delayed read after the same profile signs in
 
     const auto observer = std::dynamic_pointer_cast<IAccountServiceCallback>(contacts);
     REQUIRE(observer);
-    observer->onAccountSessionChanged(std::nullopt, account->currentSession(), ucf::service::AccountSessionChange::SignedIn);
-    observer->onAccountSessionChanged(previousSession, std::nullopt, ucf::service::AccountSessionChange::SignedOut);
+    const auto current = account->currentSession();
+    REQUIRE(current);
+    observer->onAccountSessionStarted(*current);
+    observer->onAccountSessionEnded(*previousSession, ucf::service::AccountSessionEndReason::SignedOut);
     CHECK(callback->directoryEvents.size() == eventCount + 4);
     CHECK(contacts->getPersonContact("current-contact"));
     CHECK_FALSE(contacts->getPersonContact("other-profile"));

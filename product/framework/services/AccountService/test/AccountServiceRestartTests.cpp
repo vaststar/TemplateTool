@@ -52,24 +52,23 @@ struct SessionObserver final : IAccountServiceCallback
 {
     explicit SessionObserver(AccountRuntime& runtime) : runtime(runtime) {}
 
-    void onAccountSessionChanged(const std::optional<AccountSession>& previous,
-                                 const std::optional<AccountSession>& current, AccountSessionChange) override
+    void onAccountSessionStarted(const AccountSession& session) override
     {
-        if (current)
-        {
-            ++opened;
-            readyOnOpen = runtime.account->currentSession() == current && runtime.warehouse->isDatabaseReady(current->dbId);
-        }
-        if (previous)
-        {
-            ++closed;
-            releasedOnClose = !runtime.account->currentSession() && !runtime.warehouse->isDatabaseReady(previous->dbId);
-        }
+        ++opened;
+        readyOnOpen = runtime.account->currentSession() == session && runtime.warehouse->isDatabaseReady(session.dbId);
+    }
+
+    void onAccountSessionEnded(const AccountSession& session, AccountSessionEndReason reason) override
+    {
+        ++closed;
+        endReason = reason;
+        releasedOnClose = !runtime.account->currentSession() && !runtime.warehouse->isDatabaseReady(session.dbId);
     }
 
     AccountRuntime& runtime;
     int opened = 0;
     int closed = 0;
+    std::optional<AccountSessionEndReason> endReason;
     bool readyOnOpen = false;
     bool releasedOnClose = false;
 };
@@ -164,6 +163,7 @@ TEST_CASE("AccountService sign-out clears the startup selection and preserves th
     REQUIRE(std::holds_alternative<std::monostate>(signOutAndWait(*runtime.account)));
     CHECK_FALSE(runtime.account->currentSession());
     CHECK(observer->closed == 1);
+    CHECK(observer->endReason == AccountSessionEndReason::SignedOut);
     CHECK(observer->releasedOnClose);
     CHECK(std::get<std::optional<AccountId>>(readLastAccountId(*runtime.account)) == std::nullopt);
     const auto reopened = std::get<AccountSession>(openGuest(*runtime.account));

@@ -60,10 +60,10 @@ protected:
     virtual void deinitService() override;
 
 private:
-    void onAccountSessionChanged(const std::optional<AccountSession>& previous,
-                                 const std::optional<AccountSession>& current, AccountSessionChange) override;
-    void onUserSessionOpened(const AccountSession& session);
-    void onUserSessionClosed(const AccountSession& session);
+    void onAccountSessionStarted(const AccountSession& session) override;
+    void onAccountSessionEnded(const AccountSession& session, AccountSessionEndReason reason) override;
+    void onAccountSessionSwitched(const AccountSession& previous, const AccountSession& current) override;
+    void releaseSession(const AccountSession& session);
 
     // IMiniAppNotificationSink — translation layer from internal Manager events
     // to outward IMiniAppServiceCallback notifications.

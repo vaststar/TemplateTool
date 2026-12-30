@@ -94,10 +94,19 @@ std::optional<AccountAccessToken> AccountService::accessToken(const AccountId& a
     return mManager->accessToken(accountId, sessionId);
 }
 
-void AccountService::onAccountSessionChanged(const std::optional<AccountSession>& previous,
-                                             const std::optional<AccountSession>& current, AccountSessionChange change)
+void AccountService::onAccountSessionStarted(const AccountSession& session)
 {
-    fireNotification(&IAccountServiceCallback::onAccountSessionChanged, previous, current, change);
+    fireNotification(&IAccountServiceCallback::onAccountSessionStarted, session);
+}
+
+void AccountService::onAccountSessionEnded(const AccountSession& session, AccountSessionEndReason reason)
+{
+    fireNotification(&IAccountServiceCallback::onAccountSessionEnded, session, reason);
+}
+
+void AccountService::onAccountSessionSwitched(const AccountSession& previous, const AccountSession& current)
+{
+    fireNotification(&IAccountServiceCallback::onAccountSessionSwitched, previous, current);
 }
 
 } // namespace ucf::service

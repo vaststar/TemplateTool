@@ -8,8 +8,9 @@ class IAccountServiceCallback
 {
 public:
     virtual ~IAccountServiceCallback() = default;
-    virtual void onAccountSessionChanged(const std::optional<AccountSession>&,
-                                         const std::optional<AccountSession>&, AccountSessionChange) {}
+    virtual void onAccountSessionStarted(const AccountSession&) {}
+    virtual void onAccountSessionEnded(const AccountSession&, AccountSessionEndReason) {}
+    virtual void onAccountSessionSwitched(const AccountSession&, const AccountSession&) {}
 };
 
 } // namespace ucf::service

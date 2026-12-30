@@ -42,17 +42,21 @@ private:
 
     bool post(WorkerTask task);
     void startCommand(WorkerTask task, CommandError onError);
+    void finishCommand() noexcept;
+
+    template <typename T>
+    void finishCommand(const AccountCompletion<T>& complete, AccountResult<T> result) noexcept;
 
     void signInWithPassword(const PasswordSignIn& input, const SignInCompletion& complete);
     void signInWithSavedCredential(const SavedSignIn& input, const SignInCompletion& complete);
-    void finishSignIn(const SignInCompletion& complete, AccountResult<AccountSession> result);
     [[nodiscard]] AccountResult<AccountSession> activate(AccountResult<AccountId> prepared);
     void refreshInBackground(ActiveSelection selection);
     void finishRefresh(const ActiveSelection& selection, adapter::AccountResult<adapter::AccountTokens> result);
     [[nodiscard]] AccountResult<std::monostate> endSession();
     void requestLogout(std::string refreshToken) const;
-    void publishSession(const std::optional<AccountSession>& previous, std::optional<ActiveSelection> selection,
-                        AccountSessionChange change);
+    void publishActivation(const std::optional<AccountSession>& previous, ActiveSelection selection,
+                           const AccountSession& current);
+    void publishSessionEnded(const AccountSession& session, AccountSessionEndReason reason);
     [[nodiscard]] std::optional<AccountSession> currentSessionLocked() const;
 
     const std::unique_ptr<AccountModel> mModel;
@@ -62,7 +66,7 @@ private:
     std::weak_ptr<IAccountNotificationSink> mSink;
 
     // Commands and authentication responses are serialized on the account worker.
-    bool mBusy = false;
+    bool mCommandInProgress = false;
     std::atomic_bool mStopping{false};
     utilities::ThreadPoolWrapper mWorker;
 };

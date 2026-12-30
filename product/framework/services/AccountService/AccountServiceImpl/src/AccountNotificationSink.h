@@ -8,8 +8,9 @@ class IAccountNotificationSink
 {
 public:
     virtual ~IAccountNotificationSink() = default;
-    virtual void onAccountSessionChanged(const std::optional<AccountSession>& previous,
-                                         const std::optional<AccountSession>& current, AccountSessionChange change) = 0;
+    virtual void onAccountSessionStarted(const AccountSession& session) = 0;
+    virtual void onAccountSessionEnded(const AccountSession& session, AccountSessionEndReason reason) = 0;
+    virtual void onAccountSessionSwitched(const AccountSession& previous, const AccountSession& current) = 0;
 };
 
 } // namespace ucf::service

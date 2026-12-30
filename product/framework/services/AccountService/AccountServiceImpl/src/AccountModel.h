@@ -22,8 +22,9 @@ public:
     [[nodiscard]] AccountResult<AccountId> prepareGuest();
     [[nodiscard]] AccountResult<AccountId> prepareSavedSignIn(const AccountId& id);
     [[nodiscard]] AccountResult<AccountId> preparePasswordSignIn(Account account, AccountCredentials credentials);
-    [[nodiscard]] AccountResult<std::monostate> activateAccount(const AccountId& id, const std::optional<AccountId>& previousId);
-    [[nodiscard]] AccountResult<std::optional<std::string>> endAccount(const AccountId& id, AccountSessionChange reason);
+    [[nodiscard]] AccountResult<AccountSession> activateAccount(const AccountId& id, const SessionId& sessionId,
+                                                              const std::optional<AccountId>& previousId);
+    [[nodiscard]] AccountResult<std::optional<std::string>> endAccount(const AccountId& id, AccountSessionEndReason reason);
     void renewCredentials(const AccountId& id, AccountCredentials credentials);
 
     [[nodiscard]] std::optional<AccountSession> session(const AccountId& id, const SessionId& sessionId) const;

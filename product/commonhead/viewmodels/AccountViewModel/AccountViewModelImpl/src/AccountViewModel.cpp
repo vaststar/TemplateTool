@@ -228,20 +228,21 @@ std::optional<AccountSummary> AccountViewModel::currentAccount() const
     return AccountSummary{current->account.id, current->account.displayName, guest};
 }
 
-void AccountViewModel::onAccountSessionChanged(const std::optional<ucf::service::AccountSession>&,
-                                               const std::optional<ucf::service::AccountSession>&,
-                                               ucf::service::AccountSessionChange change)
+void AccountViewModel::onAccountSessionStarted(const ucf::service::AccountSession&)
 {
-    auto result = AccountSessionChange::SignedOut;
-    if (change == ucf::service::AccountSessionChange::SignedIn)
-    {
-        result = AccountSessionChange::SignedIn;
-    }
-    else if (change == ucf::service::AccountSessionChange::CredentialsRejected)
-    {
-        result = AccountSessionChange::SignInRequired;
-    }
-    fireNotification(&IAccountViewModelCallback::onAccountSessionChanged, result);
+    fireNotification(&IAccountViewModelCallback::onAccountSessionChanged, AccountSessionChange::SignedIn);
+}
+
+void AccountViewModel::onAccountSessionEnded(const ucf::service::AccountSession&, ucf::service::AccountSessionEndReason reason)
+{
+    const auto change = reason == ucf::service::AccountSessionEndReason::CredentialsRejected
+        ? AccountSessionChange::SignInRequired : AccountSessionChange::SignedOut;
+    fireNotification(&IAccountViewModelCallback::onAccountSessionChanged, change);
+}
+
+void AccountViewModel::onAccountSessionSwitched(const ucf::service::AccountSession&, const ucf::service::AccountSession& current)
+{
+    onAccountSessionStarted(current);
 }
 
 } // namespace commonHead::viewModels

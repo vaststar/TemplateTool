@@ -15,6 +15,7 @@
 
 #include <ucf/CoreFramework/CoreFrameworkCreator.h>
 #include <ucf/services/AccountService/AccountServiceCreator.h>
+#include <ucf/services/AccountService/IAccountServiceCallback.h>
 #include <ucf/services/ClientInfoService/ClientInfoServiceCreator.h>
 #include <ucf/services/ClientInfoService/IClientInfoService.h>
 #include <ucf/services/DataWarehouseService/DataWarehouseServiceCreator.h>
@@ -563,6 +564,29 @@ private:
     std::deque<ucf::service::AccountResult<AccountSession>> mResults;
 };
 
+struct SessionSwitchObserver final : ucf::service::IAccountServiceCallback
+{
+    explicit SessionSwitchObserver(const ucf::service::IAccountService& account) : account(account) {}
+
+    void onAccountSessionStarted(const ucf::service::AccountSession&) override { ++started; }
+    void onAccountSessionEnded(const ucf::service::AccountSession&, ucf::service::AccountSessionEndReason) override { ++ended; }
+    void onAccountSessionSwitched(const ucf::service::AccountSession& previous, const ucf::service::AccountSession& current) override
+    {
+        ++switched;
+        from = previous;
+        to = current;
+        activeAtSwitch = account.currentSession();
+    }
+
+    const ucf::service::IAccountService& account;
+    int started = 0;
+    int ended = 0;
+    int switched = 0;
+    std::optional<ucf::service::AccountSession> from;
+    std::optional<ucf::service::AccountSession> to;
+    std::optional<ucf::service::AccountSession> activeAtSwitch;
+};
+
 std::string storedRefreshToken(const AccountRuntime& runtime, const AccountId& id)
 {
     using Profile = db::schema::AccountTable;
@@ -601,6 +625,8 @@ TEST_CASE("Password sign-in preserves a guest on failure and opens the same acco
         REQUIRE(std::holds_alternative<AccountSession>(ucf::service::test::openGuest(*runtime.account)));
         const auto guest = runtime.account->currentSession();
         REQUIRE(guest);
+        const auto sessionObserver = std::make_shared<SessionSwitchObserver>(*runtime.account);
+        runtime.account->registerCallback(sessionObserver);
 
         runtime.account->signIn(PasswordSignIn{email, password}, observer->completion());
         const auto denied = runtime.takeRequest();
@@ -628,6 +654,12 @@ TEST_CASE("Password sign-in preserves a guest on failure and opens the same acco
         CHECK(firstAccount->account.id != guest->account.id);
         CHECK_FALSE(runtime.warehouse->isDatabaseReady(guest->dbId));
         CHECK(runtime.warehouse->isDatabaseReady(firstAccount->dbId));
+        CHECK(sessionObserver->started == 0);
+        CHECK(sessionObserver->ended == 0);
+        CHECK(sessionObserver->switched == 1);
+        CHECK(sessionObserver->from == guest);
+        CHECK(sessionObserver->to == firstAccount);
+        CHECK(sessionObserver->activeAtSwitch == firstAccount);
     }
     {
         AccountRuntime runtime;
@@ -827,6 +859,18 @@ TEST_CASE("Registration creates the account independently of starting a session"
     }
     CHECK(runtime.requestsEmpty());
     CHECK_FALSE(runtime.account->currentSession());
+
+    CHECK(std::get<DomainError>(ucf::service::test::signOutAndWait(*runtime.account)) == DomainError::NoSession);
+    const auto invalidRegistration = ucf::service::test::waitForAccountResult<Account>([&](auto done) {
+        runtime.account->registerAccount({{"", password}, "Test User"}, std::move(done));
+    });
+    CHECK(std::get<DomainError>(invalidRegistration) == DomainError::InvalidInput);
+
+    const auto signIn = std::make_shared<SignInResults>();
+    runtime.account->signIn(PasswordSignIn{email, ""}, signIn->completion());
+    CHECK(std::get<DomainError>(signIn->takeResult()) == DomainError::InvalidInput);
+    CHECK(std::holds_alternative<AccountSession>(ucf::service::test::openGuest(*runtime.account)));
+    CHECK(runtime.requestsEmpty());
 }
 
 TEST_CASE("Password sign-in leaves the guest session active when the account data cannot be opened", "[AccountSignIn]")

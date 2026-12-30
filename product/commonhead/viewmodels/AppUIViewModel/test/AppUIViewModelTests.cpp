@@ -142,13 +142,9 @@ public:
         mChanged.notify_all();
     }
 
-    void onAccountSessionChanged(const std::optional<AccountSession>&, const std::optional<AccountSession>& current, ucf::service::AccountSessionChange) override
+    void onAccountSessionStarted(const AccountSession& current) override
     {
-        if (!current)
-        {
-            return;
-        }
-        const auto databaseReady = mRuntime.warehouse->isDatabaseReady(current->dbId);
+        const auto databaseReady = mRuntime.warehouse->isDatabaseReady(current.dbId);
         std::scoped_lock lock(mMutex);
         mObservation.steps.push_back(Step::SessionReady);
         mObservation.readySession = current;

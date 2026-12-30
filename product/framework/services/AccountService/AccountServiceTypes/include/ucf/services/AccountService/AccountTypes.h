@@ -17,7 +17,7 @@ using SessionId = std::string;
 inline constexpr std::string_view GuestAccountId = "guest";
 
 enum class AccountKind { Guest, Registered };
-enum class AccountSessionChange { SignedIn, SignedOut, CredentialsRejected };
+enum class AccountSessionEndReason { SignedOut, CredentialsRejected, DataUnavailable };
 
 [[nodiscard]] inline bool isAccountId(const AccountId& id)
 {

@@ -35,8 +35,7 @@ public:
             std::scoped_lock lock(mMutex);
             mSession = session;
         }
-        fireNotification(&IAccountServiceCallback::onAccountSessionChanged, std::optional<AccountSession>{},
-                         std::optional{session}, AccountSessionChange::SignedIn);
+        fireNotification(&IAccountServiceCallback::onAccountSessionStarted, session);
     }
 
     std::string getServiceName() const override { return "AccountTestSessions"; }
@@ -69,7 +68,7 @@ public:
             std::scoped_lock lock(mMutex);
             mSession.reset();
         }
-        fireNotification(&IAccountServiceCallback::onAccountSessionChanged, ending, std::optional<AccountSession>{}, AccountSessionChange::SignedOut);
+        fireNotification(&IAccountServiceCallback::onAccountSessionEnded, *ending, AccountSessionEndReason::SignedOut);
         done(std::monostate{});
     }
 

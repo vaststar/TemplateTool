@@ -79,8 +79,16 @@ class TestAccountSessions final
 public:
     void publishSession(std::string sessionId)
     {
-        mSession = AccountSession{{"profile", AccountKind::Registered, {}}, std::move(sessionId), "user:profile"};
-        fireNotification(&IAccountServiceCallback::onAccountSessionChanged, std::optional<AccountSession>{}, mSession, AccountSessionChange::SignedIn);
+        const AccountSession current{{"profile", AccountKind::Registered, {}}, std::move(sessionId), "user:profile"};
+        const auto previous = std::exchange(mSession, current);
+        if (previous)
+        {
+            fireNotification(&IAccountServiceCallback::onAccountSessionSwitched, *previous, current);
+        }
+        else
+        {
+            fireNotification(&IAccountServiceCallback::onAccountSessionStarted, current);
+        }
     }
 
     std::string getServiceName() const override { return "TestAccountSessions"; }
@@ -99,7 +107,7 @@ public:
     {
         if (const auto ended = std::exchange(mSession, std::nullopt))
         {
-            fireNotification(&IAccountServiceCallback::onAccountSessionChanged, ended, mSession, AccountSessionChange::SignedOut);
+            fireNotification(&IAccountServiceCallback::onAccountSessionEnded, *ended, AccountSessionEndReason::SignedOut);
             done(std::monostate{});
             return;
         }
