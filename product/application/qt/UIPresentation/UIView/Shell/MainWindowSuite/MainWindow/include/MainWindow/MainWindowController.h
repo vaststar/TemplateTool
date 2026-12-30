@@ -37,7 +37,7 @@ public:
 
     Q_INVOKABLE void componentCompleted();
     Q_INVOKABLE void onWindowClosing();
-    Q_INVOKABLE void requestRemoteSignIn();
+    Q_INVOKABLE void requestAccountSignIn();
     Q_INVOKABLE void requestCloseUserSession();
     Q_INVOKABLE bool startSystemResize(QWindow *window, int edges);
     Q_INVOKABLE bool applyNativeCaption(QWindow* window);
@@ -63,7 +63,6 @@ public slots:
     void onLogsPackComplete(bool success, const QString& archivePath);
 protected:
     void init() override;
-    void onSetupController(UIViewController* controller) override;
     bool event(QEvent* event) override;
 private:
     void createUpgradeController();

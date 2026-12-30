@@ -26,7 +26,7 @@ using ucf::utilities::FilePathUtils;
 using ucf::utilities::SystemUtils;
 
 
-const auto seedDataId = QStringLiteral("11111111-1111-4111-8111-111111111111");
+const auto seedDataId = QStringLiteral("guest");
 bool passed = false;
 
 void require(bool condition, const char* message)
@@ -111,7 +111,7 @@ std::filesystem::path guestDataDirectory()
     return path;
 }
 
-void enterGuest()
+void signInAsGuest()
 {
     QQuickItem* action = nullptr;
     require(QTest::qWaitFor([&] {
@@ -195,31 +195,31 @@ void openCameraPreviews(QQuickWindow* main, QPointer<QQuickWindow>& monitor, QPo
 void runScenario()
 {
     const auto mode = qgetenv("TT_GUEST_TEST_SCENARIO");
-    if (mode != "restore")
+    if (mode.isEmpty())
     {
         require(QTest::qWaitFor([] { return visibleWindow(u"OnboardingWindow"); }, 8'000),
                 "Welcome screen did not open");
         require(!visibleWindow(u"MainWindow"), "Main window opened before guest entry");
         require(!std::filesystem::exists(dataRoot() / "users"), "Startup created a guest database");
         auto* welcome = visibleWindow(u"OnboardingWindow");
-        for (const auto& action : {QStringLiteral("showRemoteRegisterButton"), QStringLiteral("showRemoteSignInButton")})
+        for (const auto& action : {QStringLiteral("showRegisterButton"), QStringLiteral("showSignInButton")})
         {
             require(QTest::qWaitFor([&] {
                 const auto* button = namedItem(welcome, action);
                 return button && button->isVisible();
-            }, 5'000), "The remote account entry did not appear");
+            }, 5'000), "The account entry did not appear");
             click(namedItem(welcome, action));
             require(QTest::qWaitFor([&] {
-                const auto* field = namedItem(welcome, QStringLiteral("remotePasswordField"));
+                const auto* field = namedItem(welcome, QStringLiteral("accountPasswordField"));
                 return field && field->isVisible() && field->property("text").toString().isEmpty();
-            }, 5'000), "The remote form did not open with an empty password");
-            click(namedItem(welcome, QStringLiteral("remoteFormBackButton")));
+            }, 5'000), "The account form did not open with an empty password");
+            click(namedItem(welcome, QStringLiteral("accountFormBackButton")));
         }
-        enterGuest();
+        signInAsGuest();
     }
     waitForMain();
     const auto data = guestDataDirectory();
-    if (mode == "restore")
+    if (!mode.isEmpty())
     {
         require(data.filename() == seedDataId.toStdString(), "The restored data ID changed");
     }
@@ -237,9 +237,9 @@ void runScenario()
         const auto* name = namedItem(main, QStringLiteral("accountMenuName"));
         require(name && name->property("text").toString() == QCoreApplication::translate("MainWindowTitleBar", "Guest"),
                 "The avatar menu did not show the guest identity");
-        auto* signIn = namedItem(main, QStringLiteral("remoteSignInAction"));
+        auto* signIn = namedItem(main, QStringLiteral("accountSignInAction"));
         require(signIn && QTest::qWaitFor([&] { return signIn->isVisible(); }, 5'000),
-                "Remote sign-in was unavailable from the guest session");
+                "Sign-in was unavailable from the guest session");
         click(signIn);
         require(QTest::qWaitFor([&] {
             return visibleWindow(u"OnboardingWindow") && visibleWindow(u"MainWindow") == main;
@@ -253,14 +253,14 @@ void runScenario()
                 "Closing sign-in changed the active guest session");
 
         click(namedItem(main, QStringLiteral("accountAvatarButton")));
-        signIn = namedItem(main, QStringLiteral("remoteSignInAction"));
+        signIn = namedItem(main, QStringLiteral("accountSignInAction"));
         require(signIn && QTest::qWaitFor([&] { return signIn->isVisible(); }, 5'000),
-                "Remote sign-in was unavailable after closing the window");
+                "Sign-in was unavailable after closing the window");
         click(signIn);
         require(QTest::qWaitFor([] { return visibleWindow(u"OnboardingWindow"); }, 5'000),
                 "Closing sign-in prevented opening a new welcome window");
         welcome = visibleWindow(u"OnboardingWindow");
-        click(namedItem(welcome.data(), QStringLiteral("remoteFormBackButton")));
+        click(namedItem(welcome.data(), QStringLiteral("accountFormBackButton")));
         click(namedItem(welcome.data(), QStringLiteral("returnToActiveSessionButton")));
         require(QTest::qWaitFor([&] { return welcome.isNull(); }, 5'000),
                 "Returning to the guest session retained the welcome window");
@@ -278,7 +278,7 @@ void runScenario()
     }, 8'000), "Returning to welcome did not close the main window");
     require(QTest::qWaitFor([&] { return preview.isNull() && monitor.isNull(); }, 5'000),
             "Returning to welcome did not close the camera windows");
-    enterGuest();
+    signInAsGuest();
     waitForMain();
     require(data == guestDataDirectory(), "Guest re-entry created a different data directory");
     passed = true;
@@ -323,8 +323,8 @@ int main(int argc, char* argv[])
         if (mode == "restore" || mode == "missing-data")
         {
             executeSql(dataRoot() / "shared" / "shared_database.db", QStringLiteral(
-                "CREATE TABLE AccountStartup(Slot INTEGER PRIMARY KEY, GuestDataId TEXT, LastDataId TEXT, RefreshToken TEXT, GatewayOrigin TEXT);"
-                "INSERT INTO AccountStartup VALUES(1, '%1', '%1', NULL, NULL);").arg(seedDataId).toUtf8());
+                "CREATE TABLE AccountStartup(Slot INTEGER PRIMARY KEY, LastAccountId TEXT);"
+                "INSERT INTO AccountStartup VALUES(1, '%1');").arg(seedDataId).toUtf8());
             if (mode == "restore")
             {
                 executeSql(dataRoot() / "users" / seedDataId.toStdString() / "data.db",

@@ -22,8 +22,9 @@ using namespace commonHead::viewModels;
 using namespace ucf::service;
 
 
-using VMOpenResult = commonHead::viewModels::UserDataOpenResult;
-using VMCloseResult = commonHead::viewModels::UserSessionCloseResult;
+const AccountSession guestSession{{AccountId{GuestAccountId}, AccountKind::Guest, {}},
+                                  "session-id", "data:guest"};
+const AccountId registeredId = "00000000-0000-4000-8000-000000000001";
 
 class TestAccountService final
     : public IAccountService
@@ -32,41 +33,52 @@ class TestAccountService final
 public:
     std::string getServiceName() const override { return "TestAccountService"; }
 
-    void signIn(std::string, std::string, ucf::service::RemoteSignInCompletion) override {}
-    void registerAndSignIn(std::string, std::string, std::string, ucf::service::RemoteSignInCompletion) override {}
-    void enterGuest(ucf::service::UserDataOpenCompletion complete) override { entry = std::move(complete); }
-    void restoreLastSession(ucf::service::UserDataOpenCompletion complete) override { restore = std::move(complete); }
-
-    void finish(ucf::service::UserDataOpenCompletion& callback, ucf::service::UserDataOpenResult result)
+    void signIn(SignInInput input, SignInCompletion complete) override
     {
-        if (result == ucf::service::UserDataOpenResult::Opened)
-        {
-            session = UserSession{"guest-data", "session-id", "db-id"};
-            fireNotification(&IAccountServiceCallback::onUserSessionOpened, *session);
-        }
-        std::exchange(callback, {})(result);
+        lastInput = std::move(input);
+        entry = std::move(complete);
     }
 
-    ucf::service::UserSessionCloseResult closeUserSession() override
+    void registerAccount(Registration, AccountCompletion<Account> complete) override
     {
-        if (!session)
-        {
-            return ucf::service::UserSessionCloseResult::NoSession;
-        }
-        if (closeResult == ucf::service::UserSessionCloseResult::Closed)
-        {
-            const auto ended = std::exchange(session, std::nullopt);
-            fireNotification(&IAccountServiceCallback::onUserSessionClosed, *ended);
-        }
-        return closeResult;
+        registration = std::move(complete);
     }
 
-    std::optional<UserSession> currentSession() const override { return session; }
+    void signInAsGuest(SignInCompletion complete) override { entry = std::move(complete); }
+    void readLastAccountId(AccountCompletion<std::optional<AccountId>> complete) override { last = std::move(complete); }
 
-    std::optional<UserSession> session;
-    ucf::service::UserDataOpenCompletion entry;
-    ucf::service::UserDataOpenCompletion restore;
-    ucf::service::UserSessionCloseResult closeResult = ucf::service::UserSessionCloseResult::Closed;
+    void finishGuest()
+    {
+        session = guestSession;
+        fireNotification(&IAccountServiceCallback::onAccountSessionChanged, std::optional<AccountSession>{}, session, ucf::service::AccountSessionChange::SignedIn);
+        std::exchange(entry, {})(*session);
+    }
+
+    void signOut(ucf::service::AccountCompletion<std::monostate> complete) override
+    {
+        if (busy)
+        {
+            complete(AccountError::Busy);
+            return;
+        }
+        const auto ended = std::exchange(session, std::nullopt);
+        fireNotification(&IAccountServiceCallback::onAccountSessionChanged, ended, session, ucf::service::AccountSessionChange::SignedOut);
+        complete(std::monostate{});
+    }
+
+    std::optional<AccountAccessToken> accessToken(const AccountId&, const SessionId&) const override
+    {
+        return std::nullopt;
+    }
+
+    std::optional<AccountSession> currentSession() const override { return session; }
+
+    std::optional<AccountSession> session;
+    std::optional<SignInInput> lastInput;
+    SignInCompletion entry;
+    AccountCompletion<std::optional<AccountId>> last;
+    AccountCompletion<Account> registration;
+    bool busy = false;
 
 private:
     void initService() override {}
@@ -101,8 +113,22 @@ class AccountObserver final : public IAccountViewModelCallback
 public:
     explicit AccountObserver(const IAccountViewModel& viewModel) : mViewModel(viewModel) {}
 
-    void onUserSessionChanged() override { selections.push_back(mViewModel.currentUserDataId()); }
+    void onStartupSignInStarted() override { ++startupStarted; }
+    void onSignInFinished(AccountSignInKind kind, const AccountSignInResult& result) override
+    {
+        completed.emplace_back(kind, result);
+    }
+    void onSignOutFinished(AccountSignOutResult result) override { signOutResults.push_back(result); }
+    void onAccountSessionChanged(commonHead::viewModels::AccountSessionChange) override
+    {
+        const auto current = mViewModel.currentAccount();
+        selections.push_back(current ? std::optional{current->accountId} : std::nullopt);
+    }
+
+    int startupStarted = 0;
     std::vector<std::optional<std::string>> selections;
+    std::vector<std::pair<AccountSignInKind, AccountSignInResult>> completed;
+    std::vector<AccountSignOutResult> signOutResults;
 
 private:
     const IAccountViewModel& mViewModel;
@@ -110,56 +136,95 @@ private:
 
 } // namespace
 
-TEST_CASE_METHOD(AccountViewModelFixture, "AccountViewModel returns operation results only to their callers",
+TEST_CASE_METHOD(AccountViewModelFixture, "AccountViewModel notifies sign-in results by action",
                  "[AccountViewModel]")
 {
     const auto view = createViewModel();
     const auto observer = std::make_shared<AccountObserver>(*view);
     view->registerCallback(observer);
     view->initViewModel();
-    std::vector<VMOpenResult> restoreResults;
-    std::vector<VMOpenResult> entryResults;
-    view->restoreLastSession([&](VMOpenResult result) { restoreResults.push_back(result); });
-    REQUIRE(account->restore);
-    view->enterGuest([&](VMOpenResult result) { entryResults.push_back(result); });
+    view->signInLastAccount();
+    REQUIRE(account->last);
+    view->signInAsGuest();
     REQUIRE(account->entry);
 
-    account->finish(account->restore, ucf::service::UserDataOpenResult::NothingToRestore);
-    CHECK(restoreResults == std::vector{VMOpenResult::NothingToRestore});
-    CHECK(entryResults.empty());
-    CHECK_FALSE(view->currentUserDataId());
+    std::exchange(account->last, {})(std::optional<AccountId>{});
+    REQUIRE(observer->completed.size() == 1);
+    CHECK(observer->completed.front().first == AccountSignInKind::Startup);
+    CHECK(observer->completed.front().second.status == AccountSignInStatus::NoSavedAccount);
+    CHECK(observer->startupStarted == 0);
+    CHECK_FALSE(view->currentAccount());
     CHECK(observer->selections.empty());
 
-    account->finish(account->entry, ucf::service::UserDataOpenResult::Opened);
-    CHECK(view->currentUserDataId() == "guest-data");
-    CHECK(observer->selections == std::vector<std::optional<std::string>>{"guest-data"});
-    CHECK(restoreResults == std::vector{VMOpenResult::NothingToRestore});
-    CHECK(entryResults == std::vector{VMOpenResult::Opened});
+    account->finishGuest();
+    REQUIRE(observer->completed.size() == 2);
+    CHECK(observer->completed.back().first == AccountSignInKind::Guest);
+    CHECK(observer->completed.back().second.status == AccountSignInStatus::SignedIn);
+    REQUIRE(view->currentAccount());
+    CHECK(view->currentAccount()->guest);
+    CHECK(observer->selections == std::vector<std::optional<std::string>>{"guest"});
 
-    account->closeResult = ucf::service::UserSessionCloseResult::Busy;
-    CHECK(view->closeUserSession() == VMCloseResult::Busy);
-    CHECK(view->currentUserDataId() == "guest-data");
-    account->closeResult = ucf::service::UserSessionCloseResult::Closed;
-    CHECK(view->closeUserSession() == VMCloseResult::Closed);
-    CHECK(observer->selections == std::vector<std::optional<std::string>>{"guest-data", std::nullopt});
+    account->busy = true;
+    view->signOut();
+    REQUIRE(observer->signOutResults.size() == 1);
+    CHECK(observer->signOutResults.back() == AccountSignOutResult::Busy);
+    CHECK(view->currentAccount().has_value());
+    account->busy = false;
+    view->signOut();
+    REQUIRE(observer->signOutResults.size() == 2);
+    CHECK(observer->signOutResults.back() == AccountSignOutResult::SignedOut);
+    CHECK(observer->selections == std::vector<std::optional<std::string>>{"guest", std::nullopt});
 }
 
-TEST_CASE_METHOD(AccountViewModelFixture, "AccountViewModel reads active data after a late initialization",
+TEST_CASE_METHOD(AccountViewModelFixture, "AccountViewModel reads the active account after late initialization",
                  "[AccountViewModel]")
 {
-    account->session = UserSession{"guest-data", "session-id", "db-id"};
+    account->session = guestSession;
     const auto view = createViewModel();
     view->initViewModel();
-    CHECK(view->currentUserDataId() == "guest-data");
     REQUIRE(view->currentAccount());
-    CHECK(view->currentAccount()->isGuest);
+    CHECK(view->currentAccount()->accountId == "guest");
+    CHECK(view->currentAccount()->guest);
+}
 
-    account->session->remoteAccount = ucf::service::RemoteAccountIdentity{"server-id", "Remote User"};
-    const auto remote = view->currentAccount();
-    REQUIRE(remote);
-    CHECK_FALSE(remote->isGuest);
-    CHECK(remote->userId == "server-id");
-    CHECK(remote->displayName == "Remote User");
+TEST_CASE_METHOD(AccountViewModelFixture, "AccountViewModel uses the remembered account ID for saved sign-in",
+                 "[AccountViewModel]")
+{
+    const auto view = createViewModel();
+    const auto observer = std::make_shared<AccountObserver>(*view);
+    view->registerCallback(observer);
+    view->initViewModel();
+    view->signInLastAccount();
+    REQUIRE(account->last);
+    std::exchange(account->last, {})(std::optional{registeredId});
+    CHECK(observer->startupStarted == 1);
+    REQUIRE(account->lastInput);
+    CHECK(std::get<SavedSignIn>(*account->lastInput).accountId == registeredId);
+    REQUIRE(account->entry);
+    std::exchange(account->entry, {})(AccountError::SignInRequired);
+    REQUIRE(observer->completed.size() == 1);
+    CHECK(observer->completed.front().second.error == AccountSignInError::SignInRequired);
+}
+
+TEST_CASE_METHOD(AccountViewModelFixture, "AccountViewModel signs in after registration and preserves the login error",
+                 "[AccountViewModel]")
+{
+    const auto view = createViewModel();
+    const auto observer = std::make_shared<AccountObserver>(*view);
+    view->registerCallback(observer);
+    view->initViewModel();
+    view->registerAndSignIn("test@example.invalid", "test-password", "Test");
+    CHECK_FALSE(account->entry);
+    REQUIRE(account->registration);
+    std::exchange(account->registration, {})(Account{registeredId, AccountKind::Registered, "Test"});
+    REQUIRE(account->lastInput);
+    CHECK(std::get<PasswordSignIn>(*account->lastInput).email == "test@example.invalid");
+    REQUIRE(account->entry);
+    std::exchange(account->entry, {})(AccountError::ServerUnavailable);
+    REQUIRE(observer->completed.size() == 1);
+    CHECK(observer->completed.front().first == AccountSignInKind::Registration);
+    CHECK(observer->completed.front().second.status == AccountSignInStatus::AccountCreated);
+    CHECK(observer->completed.front().second.error == AccountSignInError::ServerUnavailable);
 }
 
 TEST_CASE("AccountViewModel handles a missing account service", "[AccountViewModel]")
@@ -168,9 +233,10 @@ TEST_CASE("AccountViewModel handles a missing account service", "[AccountViewMod
     REQUIRE(view);
     const auto observer = std::make_shared<AccountObserver>(*view);
     view->registerCallback(observer);
-    std::optional<VMOpenResult> result;
-    view->restoreLastSession([&](VMOpenResult value) { result = value; });
-    CHECK(result == VMOpenResult::Failed);
-    CHECK_FALSE(view->currentUserDataId());
-    CHECK(view->closeUserSession() == VMCloseResult::Failed);
+    view->signInLastAccount();
+    REQUIRE(observer->completed.size() == 1);
+    CHECK(observer->completed.front().second.error == AccountSignInError::Failed);
+    CHECK_FALSE(view->currentAccount());
+    view->signOut();
+    CHECK(observer->signOutResults == std::vector{AccountSignOutResult::Failed});
 }

@@ -4,12 +4,12 @@
 
 #include <QCoreApplication>
 
-#include <UIEvents/UIAccountSessionEvents.h>
 #include <UIViewModelSignalBridge/emitters/AccountViewModelEmitter.h>
 #include <commonhead/viewmodels/AccountViewModel/IAccountViewModel.h>
 #include <commonhead/viewmodels/ViewModelFactory/IViewModelFactory.h>
 
 #include "LoggerDefine.h"
+#include "Onboarding/UIOnboardingFeedbackEvent.h"
 
 OnboardingController::OnboardingController(QObject* parent)
     : UIViewController(parent)
@@ -20,17 +20,18 @@ OnboardingController::~OnboardingController() = default;
 
 bool OnboardingController::opening() const
 {
-    return mPendingOperation != PendingOperation::None;
+    return mPendingSignIn.has_value();
 }
 
 bool OnboardingController::authenticating() const
 {
-    return mPendingOperation == PendingOperation::SignIn;
+    return mPendingSignIn == commonHead::viewModels::AccountSignInKind::Password ||
+           mPendingSignIn == commonHead::viewModels::AccountSignInKind::Registration;
 }
 
 bool OnboardingController::restoring() const
 {
-    return mPendingOperation == PendingOperation::Restore;
+    return mPendingSignIn == commonHead::viewModels::AccountSignInKind::Startup;
 }
 
 QString OnboardingController::message() const
@@ -44,76 +45,82 @@ void OnboardingController::init()
     mAccountViewModel = factory ? factory->createAccountViewModelInstance() : nullptr;
     if (!mAccountViewModel)
     {
-        UIVIEW_LOG_ERROR("Unable to initialize guest entry");
+        UIVIEW_LOG_ERROR("Unable to initialize the account form");
         QCoreApplication::exit(EXIT_FAILURE);
         return;
     }
-
-    using UIViewModelSignalBridge::AccountViewModelEmitter;
-    mAccountViewModelEmitter = AccountViewModelEmitter::create();
-    connect(mAccountViewModelEmitter.get(), &AccountViewModelEmitter::signals_onUserDataOpenFinished,
-            this, &OnboardingController::onUserDataOpenFinished, Qt::QueuedConnection);
-    connect(mAccountViewModelEmitter.get(), &AccountViewModelEmitter::signals_onRemoteSignInFinished,
-            this, &OnboardingController::onRemoteSignInFinished, Qt::QueuedConnection);
+    mAccountViewModelEmitter = UIViewModelSignalBridge::AccountViewModelEmitter::create();
+    connect(mAccountViewModelEmitter.get(), &UIViewModelSignalBridge::AccountViewModelEmitter::signInFinished,
+            this, [this](commonHead::viewModels::AccountSignInKind kind,
+                         const commonHead::viewModels::AccountSignInResult& result) {
+                if (kind != commonHead::viewModels::AccountSignInKind::Startup)
+                {
+                    finishSignIn(kind, result);
+                }
+            }, Qt::QueuedConnection);
+    mAccountViewModel->registerCallback(mAccountViewModelEmitter);
+    mAccountViewModel->initViewModel();
+    if (!mFromGuest)
+    {
+        listenUIEvents<UIOnboardingFeedbackEvent>();
+    }
     if (mRestoreAtStartup)
     {
-        mPendingOperation = PendingOperation::Restore;
-        listenUIEvents<UIStartupSessionFinishedEvent>();
+        mPendingSignIn = commonHead::viewModels::AccountSignInKind::Startup;
         emit openingChanged();
     }
 }
 
 bool OnboardingController::event(QEvent* event)
 {
-    if (event->type() == UIStartupSessionFinishedEvent::eventType())
+    if (event->type() != UIOnboardingFeedbackEvent::eventType())
     {
-        if (restoring())
-        {
-            onUserDataOpenFinished(static_cast<UIStartupSessionFinishedEvent*>(event)->result);
-        }
-        return true;
+        return UIViewController::event(event);
     }
-    return UIViewController::event(event);
+
+    const auto& feedback = *static_cast<UIOnboardingFeedbackEvent*>(event);
+    if (feedback.target == UIOnboardingFeedbackEvent::Target::Startup)
+    {
+        finishSignIn(commonHead::viewModels::AccountSignInKind::Startup, feedback.result);
+    }
+    else if (!mRestoreAtStartup && !opening() && feedback.result.error)
+    {
+        showSignInError(*feedback.result.error);
+    }
+    return true;
 }
 
-void OnboardingController::enterGuest()
+void OnboardingController::signInAsGuest()
 {
     if (!mAccountViewModel || opening())
     {
         return;
     }
     setMessage({});
-    mOpenMainWindowOnSuccess = !mAccountViewModel->currentUserDataId();
-    mPendingOperation = PendingOperation::EnterGuest;
+    mPendingSignIn = commonHead::viewModels::AccountSignInKind::Guest;
     emit openingChanged();
-    mAccountViewModel->enterGuest([emitter = mAccountViewModelEmitter](auto result) {
-        emit emitter->signals_onUserDataOpenFinished(result);
-    });
+    mAccountViewModel->signInAsGuest();
 }
 
-void OnboardingController::submitRemoteSignIn(bool registering, const QString& email, const QString& password,
-                                               const QString& displayName)
+void OnboardingController::submitSignIn(bool registering, const QString& email, const QString& password,
+                                        const QString& displayName)
 {
     if (!mAccountViewModel || opening())
     {
         return;
     }
-
     setMessage({});
-    mOpenMainWindowOnSuccess = !mAccountViewModel->currentUserDataId();
-    mPendingOperation = PendingOperation::SignIn;
+    mPendingSignIn = registering ? commonHead::viewModels::AccountSignInKind::Registration
+                                  : commonHead::viewModels::AccountSignInKind::Password;
     emit openingChanged();
-    const auto complete = [emitter = mAccountViewModelEmitter](auto result) {
-        emit emitter->signals_onRemoteSignInFinished(result);
-    };
     if (registering)
     {
         mAccountViewModel->registerAndSignIn(email.trimmed().toStdString(), password.toStdString(),
-                                             displayName.trimmed().toStdString(), complete);
+                                             displayName.trimmed().toStdString());
     }
     else
     {
-        mAccountViewModel->signIn(email.trimmed().toStdString(), password.toStdString(), complete);
+        mAccountViewModel->signIn(email.trimmed().toStdString(), password.toStdString());
     }
 }
 
@@ -122,71 +129,58 @@ void OnboardingController::clearMessage()
     setMessage({});
 }
 
-void OnboardingController::onUserDataOpenFinished(commonHead::viewModels::UserDataOpenResult result)
+void OnboardingController::finishSignIn(commonHead::viewModels::AccountSignInKind kind,
+                                            const commonHead::viewModels::AccountSignInResult& result)
 {
-    using commonHead::viewModels::UserDataOpenResult;
-    const bool wasRestoring = restoring();
-    mPendingOperation = PendingOperation::None;
+    if (mPendingSignIn != kind)
+    {
+        return;
+    }
+    mPendingSignIn.reset();
     emit openingChanged();
-    if (result == UserDataOpenResult::Opened && mAccountViewModel->currentUserDataId())
+    if (result.status == commonHead::viewModels::AccountSignInStatus::SignedIn)
     {
-        if (wasRestoring)
-        {
-            emit closeRequested();
-        }
-        else
-        {
-            finishOpening();
-        }
+        emit closeRequested();
+        return;
     }
-    else if (result == UserDataOpenResult::SignInRequired)
+    if (result.status == commonHead::viewModels::AccountSignInStatus::AccountCreated && result.error)
     {
-        setMessage(tr("Please sign in again to restore your account."));
+        emit signInRequired();
+        setMessage(tr("Account created. Sign in to continue.") + QLatin1Char('\n') + signInErrorMessage(*result.error));
     }
-    else if (result == UserDataOpenResult::VerificationFailed)
+    else if (result.error)
     {
-        setMessage(tr("Could not verify your account. Please sign in again."));
-    }
-    else if (result != UserDataOpenResult::NothingToRestore)
-    {
-        if (result == UserDataOpenResult::Busy)
-        {
-            setMessage(tr("The app is busy. Try again."));
-        }
-        else
-        {
-            setMessage(wasRestoring ? tr("Could not restore your local data.") : tr("Could not open your local data."));
-        }
+        showSignInError(*result.error);
     }
 }
 
-void OnboardingController::onRemoteSignInFinished(commonHead::viewModels::RemoteSignInResult result)
+void OnboardingController::showSignInError(commonHead::viewModels::AccountSignInError error)
 {
-    using Result = commonHead::viewModels::RemoteSignInResult;
-    mPendingOperation = PendingOperation::None;
-    emit openingChanged();
-    switch (result)
+    if (error == commonHead::viewModels::AccountSignInError::EmailTaken ||
+        error == commonHead::viewModels::AccountSignInError::SignInRequired ||
+        (mRestoreAtStartup && error == commonHead::viewModels::AccountSignInError::AccountDisabled))
     {
-    case Result::SignedIn:
-        finishOpening();
-        return;
-    case Result::Busy: setMessage(tr("The app is busy. Try again.")); break;
-    case Result::AlreadySignedIn: setMessage(tr("Sign out before signing in to another account.")); break;
-    case Result::InvalidInput: setMessage(tr("Check the email and password and try again.")); break;
-    case Result::InvalidCredentials: setMessage(tr("The email or password is incorrect.")); break;
-    case Result::EmailTaken:
         emit signInRequired();
-        setMessage(tr("This email already has an account. Sign in to continue."));
-        break;
-    case Result::AccountDisabled: setMessage(tr("This account is disabled.")); break;
-    case Result::RateLimited: setMessage(tr("Too many attempts. Try again later.")); break;
-    case Result::ServerUnavailable: setMessage(tr("Could not connect to the account service.")); break;
-    case Result::LocalDataUnavailable: setMessage(tr("Could not open the account's local data.")); break;
-    case Result::RegisteredSignInRequired:
-        emit signInRequired();
-        setMessage(tr("Account created. Sign in to continue."));
-        break;
-    case Result::Failed: setMessage(tr("Could not complete the account request. Try again.")); break;
+    }
+    setMessage(signInErrorMessage(error));
+}
+
+QString OnboardingController::signInErrorMessage(commonHead::viewModels::AccountSignInError error) const
+{
+    switch (error)
+    {
+    case commonHead::viewModels::AccountSignInError::Busy: return tr("The app is busy. Try again.");
+    case commonHead::viewModels::AccountSignInError::AlreadySignedIn: return tr("Sign out before signing in to another account.");
+    case commonHead::viewModels::AccountSignInError::InvalidInput: return tr("Check the email and password and try again.");
+    case commonHead::viewModels::AccountSignInError::InvalidCredentials: return tr("The email or password is incorrect.");
+    case commonHead::viewModels::AccountSignInError::EmailTaken: return tr("This email already has an account. Sign in to continue.");
+    case commonHead::viewModels::AccountSignInError::AccountDisabled: return tr("This account is disabled.");
+    case commonHead::viewModels::AccountSignInError::RateLimited: return tr("Too many attempts. Try again later.");
+    case commonHead::viewModels::AccountSignInError::ServerUnavailable: return tr("Could not connect to the account service.");
+    case commonHead::viewModels::AccountSignInError::LocalDataUnavailable: return tr("Could not open the account's local data.");
+    case commonHead::viewModels::AccountSignInError::SignInRequired: return tr("Please sign in again to restore your account.");
+    case commonHead::viewModels::AccountSignInError::VerificationFailed: return tr("Could not verify your account. Please sign in again.");
+    default: return tr("Could not complete the account request. Try again.");
     }
 }
 
@@ -197,13 +191,4 @@ void OnboardingController::setMessage(const QString& message)
         mMessage = message;
         emit messageChanged();
     }
-}
-
-void OnboardingController::finishOpening()
-{
-    if (mOpenMainWindowOnSuccess)
-    {
-        sendUIEvent<UIUserSessionOpenedEvent>();
-    }
-    emit closeRequested();
 }

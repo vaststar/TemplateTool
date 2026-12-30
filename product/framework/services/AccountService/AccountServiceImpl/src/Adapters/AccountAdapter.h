@@ -16,45 +16,43 @@ class ICoreFramework;
 
 namespace ucf::adapter {
 
-struct RemoteAccountUser
+struct AccountUser
 {
     std::string userId;
     std::string email;
     std::string displayName;
 };
 
-struct RemoteAccessToken
+struct AccessToken
 {
     std::string value;
-    std::string gatewayOrigin;
 };
 
-struct RemoteRefreshToken
+struct RefreshToken
 {
     std::string value;
-    std::string gatewayOrigin;
 };
 
-struct RemoteAccountTokens
+struct AccountTokens
 {
-    RemoteAccessToken accessToken;
-    RemoteRefreshToken refreshToken;
+    AccessToken accessToken;
+    RefreshToken refreshToken;
     std::chrono::seconds expiresIn;
 };
 
-struct RemoteAccountLogin
+struct AccountLogin
 {
-    RemoteAccountUser user;
-    RemoteAccountTokens tokens;
+    AccountUser user;
+    AccountTokens tokens;
 };
 
-struct RemoteAccountProfile
+struct AccountProfile
 {
     std::string userId;
     std::string displayName;
 };
 
-enum class RemoteAccountErrorKind
+enum class AccountErrorKind
 {
     EndpointUnavailable,
     ServiceUnavailable,
@@ -63,7 +61,6 @@ enum class RemoteAccountErrorKind
     CertificateError,
     Canceled,
     InvalidInput,
-    CredentialOriginMismatch,
     EmailTaken,
     InvalidCredentials,
     InvalidRefreshToken,
@@ -74,22 +71,22 @@ enum class RemoteAccountErrorKind
     InvalidResponse
 };
 
-struct RemoteAccountError
+struct AccountError
 {
-    RemoteAccountErrorKind kind;
+    AccountErrorKind kind;
     int httpStatus = 0;
     std::uint32_t serviceCode = 0;
     std::optional<service::RemoteEndpointError> endpointError = std::nullopt;
 };
 
 template <typename T>
-using RemoteAccountResult = std::variant<T, RemoteAccountError>;
+using AccountResult = std::variant<T, AccountError>;
 
 template <typename T>
-using RemoteAccountCallback = std::function<void(RemoteAccountResult<T>)>;
+using AccountCallback = std::function<void(AccountResult<T>)>;
 
-using RemoteAccountLoginResult = RemoteAccountResult<RemoteAccountLogin>;
-using RemoteAccountLoginCallback = RemoteAccountCallback<RemoteAccountLogin>;
+using AccountLoginResult = AccountResult<AccountLogin>;
+using AccountLoginCallback = AccountCallback<AccountLogin>;
 
 class AccountAdapter final
 {
@@ -100,12 +97,12 @@ public:
     // Like NetworkService callbacks, it must not throw.
     // Returns an empty request ID when rejected before submission.
     std::string registerAccount(const std::string& email, const std::string& password,
-                                const std::string& displayName, RemoteAccountCallback<RemoteAccountUser> done) const;
+                                const std::string& displayName, AccountCallback<AccountUser> done) const;
     std::string login(const std::string& email, const std::string& password,
-                      RemoteAccountLoginCallback done) const;
-    std::string refresh(const RemoteRefreshToken& credential, RemoteAccountCallback<RemoteAccountTokens> done) const;
-    std::string logout(const RemoteRefreshToken& credential, RemoteAccountCallback<bool> done) const;
-    std::string getProfile(const RemoteAccessToken& credential, RemoteAccountCallback<RemoteAccountProfile> done) const;
+                      AccountLoginCallback done) const;
+    std::string refresh(const RefreshToken& credential, AccountCallback<AccountTokens> done) const;
+    std::string logout(const RefreshToken& credential, AccountCallback<bool> done) const;
+    std::string getProfile(const AccessToken& credential, AccountCallback<AccountProfile> done) const;
 
 private:
     const std::weak_ptr<framework::ICoreFramework> mCoreFramework;

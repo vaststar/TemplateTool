@@ -12,9 +12,9 @@
 namespace ucf::service {
 namespace {
 
-bool sameSession(const UserSession& left, const UserSession& right)
+bool sameSession(const AccountSession& left, const AccountSession& right)
 {
-    return left.sessionId == right.sessionId && left.userDataId == right.userDataId && left.dbId == right.dbId;
+    return left.id == right.id && left.account.id == right.account.id && left.dbId == right.dbId;
 }
 
 } // namespace
@@ -38,7 +38,7 @@ auto CameraDirectoryManager::readDirectory(Method method, const Args&... args) c
     std::scoped_lock lock(mMutex);
     if (const auto directory = selectedDirectoryLocked())
     {
-        return ((*mCameraDirectoryModel).*method)(directory->userDataId, args...);
+        return ((*mCameraDirectoryModel).*method)(directory->account.id, args...);
     }
     return Result{};
 }
@@ -47,7 +47,7 @@ template <typename Method, typename Notification, typename Arg>
 auto CameraDirectoryManager::writeDirectory(Method method, Notification notification, const Arg& arg)
 {
     using Result = std::invoke_result_t<Method, CameraDirectoryModel&, const std::string&, const std::string&, const Arg&>;
-    UserSession session;
+    AccountSession session;
     Result accepted;
     {
         // Keep the selected directory pinned through the synchronous database calls.
@@ -58,7 +58,7 @@ auto CameraDirectoryManager::writeDirectory(Method method, Notification notifica
             return accepted;
         }
         session = *directory;
-        accepted = ((*mCameraDirectoryModel).*method)(session.userDataId, session.dbId, arg);
+        accepted = ((*mCameraDirectoryModel).*method)(session.account.id, session.dbId, arg);
     }
     if (!accepted.empty() && isSelected(session))
     {
@@ -164,20 +164,20 @@ void CameraDirectoryManager::clearDirectoryLocked()
 {
     if (mSession)
     {
-        mCameraDirectoryModel->eraseDirectory(mSession->userDataId);
+        mCameraDirectoryModel->eraseDirectory(mSession->account.id);
         mSession.reset();
     }
     mLoadStage = LoadStage::Uninit;
 }
 
-std::optional<UserSession> CameraDirectoryManager::accountSession() const
+std::optional<AccountSession> CameraDirectoryManager::accountSession() const
 {
     const auto core = mCoreFrameworkWPtr.lock();
     const auto account = core ? core->getService<IAccountService>().lock() : nullptr;
     return account ? account->currentSession() : std::nullopt;
 }
 
-std::optional<UserSession> CameraDirectoryManager::selectedDirectoryLocked() const
+std::optional<AccountSession> CameraDirectoryManager::selectedDirectoryLocked() const
 {
     if (mSession)
     {
@@ -190,19 +190,19 @@ std::optional<UserSession> CameraDirectoryManager::selectedDirectoryLocked() con
     return std::nullopt;
 }
 
-bool CameraDirectoryManager::isSelected(const UserSession& session) const
+bool CameraDirectoryManager::isSelected(const AccountSession& session) const
 {
     std::scoped_lock lock(mMutex);
     const auto selected = selectedDirectoryLocked();
     return selected && sameSession(*selected, session);
 }
 
-void CameraDirectoryManager::onUserSessionOpened(const UserSession& session)
+void CameraDirectoryManager::onUserSessionOpened(const AccountSession& session)
 {
     {
         std::scoped_lock lock(mMutex);
         if (!mAccountCallbacksEnabled || mSession ||
-            session.userDataId.empty() || session.sessionId.empty() || session.dbId.empty())
+            session.account.id.empty() || session.id.empty() || session.dbId.empty())
         {
             return;
         }
@@ -217,7 +217,7 @@ void CameraDirectoryManager::onUserSessionOpened(const UserSession& session)
     loadCameraDirectory();
 }
 
-void CameraDirectoryManager::onUserSessionClosed(const UserSession& session)
+void CameraDirectoryManager::onUserSessionClosed(const AccountSession& session)
 {
     {
         std::scoped_lock lock(mMutex);
@@ -232,7 +232,7 @@ void CameraDirectoryManager::onUserSessionClosed(const UserSession& session)
 
 void CameraDirectoryManager::loadCameraDirectory()
 {
-    std::optional<UserSession> directory;
+    std::optional<AccountSession> directory;
     std::size_t loadAttempt;
     {
         std::scoped_lock lock(mMutex);
@@ -257,7 +257,7 @@ void CameraDirectoryManager::loadCameraDirectory()
                     {
                         return;
                     }
-                    self->mCameraDirectoryModel->mergeLoadedDirectory(directory.userDataId, loaded);
+                    self->mCameraDirectoryModel->mergeLoadedDirectory(directory.account.id, loaded);
                     self->mLoadStage = LoadStage::Ready;
                 }
                 if (self->isSelected(directory))

@@ -1,4 +1,6 @@
 #include "MainWindow/MainWindowController.h"
+
+#include "MainWindowTitleBar/MainWindowTitleBarController.h"
 #include "MainWindow/MainWindowContentPageRegistry.h"
 
 #include <commonhead/viewmodels/MainWindowViewModel/IMainWindowViewModel.h>
@@ -116,13 +118,6 @@ void MainWindowController::onLogsPackComplete(bool success, const QString& archi
     }
 }
 
-void MainWindowController::onSetupController(UIViewController* controller)
-{
-    Q_UNUSED(controller);
-    // Connect child-controller signals here. This hook runs before the child
-    // controller's init(), so initialization-time signals cannot be missed.
-}
-
 void MainWindowController::createUpgradeController()
 {
     if (!m_upgradeController)
@@ -154,11 +149,11 @@ void MainWindowController::componentCompleted()
     emit visibleChanged();
 }
 
-void MainWindowController::requestRemoteSignIn()
+void MainWindowController::requestAccountSignIn()
 {
     if (!mClosed)
     {
-        sendUIEvent<UIRemoteSignInRequestedEvent>();
+        sendUIEvent<UIAccountSignInRequestedEvent>();
     }
 }
 

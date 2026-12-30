@@ -1,6 +1,7 @@
 UIViewAppendBuildInputs(
     SOURCES
         include/Onboarding/OnboardingController.h
+        include/Onboarding/UIOnboardingFeedbackEvent.h
         src/OnboardingController.cpp
     QML_ALIAS_PREFIX Onboarding
     QML_FILES

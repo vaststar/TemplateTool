@@ -26,9 +26,9 @@ std::string currentPlatform()
 #endif
 }
 
-bool sameSession(const UserSession& left, const UserSession& right)
+bool sameSession(const AccountSession& left, const AccountSession& right)
 {
-    return left.sessionId == right.sessionId && left.userDataId == right.userDataId && left.dbId == right.dbId;
+    return left.id == right.id && left.account.id == right.account.id && left.dbId == right.dbId;
 }
 
 } // namespace
@@ -64,7 +64,7 @@ std::string MiniAppManager::appDataRoot() const
     return clientInfo ? clientInfo->getAppDataStoragePath() : std::string{};
 }
 
-std::optional<UserSession> MiniAppManager::accountSession() const
+std::optional<AccountSession> MiniAppManager::accountSession() const
 {
     if (const auto core = mCoreFrameworkWPtr.lock())
     {
@@ -89,11 +89,11 @@ void MiniAppManager::deactivate()
     mSession.reset();
 }
 
-void MiniAppManager::onUserSessionOpened(const UserSession& session)
+void MiniAppManager::onUserSessionOpened(const AccountSession& session)
 {
     std::lock_guard lock(mMutex);
-    if (!mAccountCallbacksEnabled || mSession || session.sessionId.empty() || session.dbId.empty()
-        || !utilities::UUIDUtils::isValidUUID(session.userDataId))
+    if (!mAccountCallbacksEnabled || mSession || session.id.empty() || session.dbId.empty()
+        || !isAccountId(session.account.id))
     {
         return;
     }
@@ -103,7 +103,7 @@ void MiniAppManager::onUserSessionOpened(const UserSession& session)
     }
 }
 
-bool MiniAppManager::onUserSessionClosed(const UserSession& session)
+bool MiniAppManager::onUserSessionClosed(const AccountSession& session)
 {
     std::lock_guard lock(mMutex);
     if (!mSession || !sameSession(*mSession, session))
@@ -114,7 +114,7 @@ bool MiniAppManager::onUserSessionClosed(const UserSession& session)
     return true;
 }
 
-std::optional<UserSession> MiniAppManager::selectedSession() const
+std::optional<AccountSession> MiniAppManager::selectedSession() const
 {
     std::lock_guard lock(mMutex);
     if (mSession)
@@ -130,7 +130,7 @@ std::optional<UserSession> MiniAppManager::selectedSession() const
 bool MiniAppManager::isRuntimeSessionCurrent(const std::string& sessionId) const
 {
     const auto session = selectedSession();
-    return session && session->sessionId == sessionId;
+    return session && session->id == sessionId;
 }
 
 void MiniAppManager::rescan()
@@ -206,8 +206,8 @@ std::string MiniAppManager::accountAppDirectory(const std::string& id, MiniAppMo
 
     const auto root = kind == MiniAppModel::DirectoryKind::Cache
         ? clientInfo->getAppCacheStoragePath() : clientInfo->getAppDataStoragePath();
-    auto directory = mMiniAppModel->prepareUserDataDirectory(root, session->userDataId, id, kind);
-    if (!directory.empty() && !isRuntimeSessionCurrent(session->sessionId))
+    auto directory = mMiniAppModel->prepareUserDataDirectory(root, session->account.id, id, kind);
+    if (!directory.empty() && !isRuntimeSessionCurrent(session->id))
     {
         return {};
     }
@@ -235,8 +235,8 @@ std::optional<MiniAppLaunchContext> MiniAppManager::prepareLaunch(const std::str
     }
     auto hostAppVersion = clientInfo->getApplicationVersion().toString();
     auto webViewDataFolder = mMiniAppModel->prepareUserDataDirectory(
-        root, session->userDataId, appId, MiniAppModel::DirectoryKind::WebView);
-    if (webViewDataFolder.empty() || !isRuntimeSessionCurrent(session->sessionId))
+        root, session->account.id, appId, MiniAppModel::DirectoryKind::WebView);
+    if (webViewDataFolder.empty() || !isRuntimeSessionCurrent(session->id))
     {
         return std::nullopt;
     }
@@ -249,7 +249,7 @@ std::optional<MiniAppLaunchContext> MiniAppManager::prepareLaunch(const std::str
         .packageDir = std::move(package->directory),
         .webViewDataFolder = std::move(webViewDataFolder),
         .permissions = app.permissions,
-        .sessionId = session->sessionId,
+        .sessionId = session->id,
         .hostAppVersion = std::move(hostAppVersion),
         .platform = currentPlatform(),
     };

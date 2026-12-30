@@ -18,14 +18,12 @@
 #include <ucf/services/FeatureSettingsService/FeatureSettingsServiceCreator.h>
 #include <ucf/services/FeatureSettingsService/IFeatureSettingsService.h>
 
-#include "AccountTestUserData.h"
+#include "AccountTestSessions.h"
 #include "AccountTestStorage.h"
 
 namespace {
 
 using namespace ucf::service;
-using ucf::service::test::openAndWait;
-using ucf::service::test::openSeededGuest;
 
 struct Settings
 {
@@ -74,7 +72,8 @@ struct SettingsRuntime
     const std::shared_ptr<ucf::framework::ICoreFramework> core = ucf::framework::createCoreFramework();
     const std::shared_ptr<IDataWarehouseService> warehouse = impl::createDataWarehouseService(core);
     const std::shared_ptr<IClientInfoService> clientInfo = impl::createClientInfoService(core);
-    const std::shared_ptr<IAccountService> account = impl::createAccountService(core);
+    const std::shared_ptr<test::AccountTestSessions> account =
+        std::make_shared<test::AccountTestSessions>(*warehouse, *clientInfo);
     const std::shared_ptr<IFeatureSettingsService> settings = impl::createFeatureSettingsService(core);
 
     SettingsRuntime()
@@ -129,9 +128,9 @@ TEST_CASE("FeatureSettingsService reloads isolated screenshot and recording sett
     CHECK_FALSE(runtime.settings->updateScreenshotSettings(settingsA.screenshot));
     CHECK_FALSE(runtime.settings->updateRecordingSettings(settingsA.recording));
 
-    REQUIRE(openAndWait(*runtime.account) == UserDataOpenResult::Opened);
+    REQUIRE(std::holds_alternative<AccountSession>(ucf::service::test::openGuest(*runtime.account)));
     REQUIRE(runtime.account->currentSession());
-    const auto userA = runtime.account->currentSession()->userDataId;
+    const auto userA = runtime.account->currentSession()->account.id;
     const std::string userB = userA != "00000000-0000-4000-8000-000000000001"
         ? "00000000-0000-4000-8000-000000000001" : "00000000-0000-4000-8000-000000000002";
     REQUIRE(observer->readySettings.size() == 1);
@@ -139,21 +138,21 @@ TEST_CASE("FeatureSettingsService reloads isolated screenshot and recording sett
     REQUIRE(runtime.settings->updateScreenshotSettings(settingsA.screenshot));
     REQUIRE(runtime.settings->updateRecordingSettings(settingsA.recording));
 
-    REQUIRE(runtime.account->closeUserSession() == UserSessionCloseResult::Closed);
+    REQUIRE(std::holds_alternative<std::monostate>(ucf::service::test::signOutAndWait(*runtime.account)));
     CHECK_FALSE(runtime.settings->updateScreenshotSettings(settingsB.screenshot));
     CHECK_FALSE(runtime.settings->updateRecordingSettings(settingsB.recording));
     checkSettings(readSettings(*runtime.settings), {});
     CHECK(observer->readySettings.size() == 1);
 
-    REQUIRE(openSeededGuest(*runtime.account, *runtime.warehouse, *runtime.clientInfo, userB) == UserDataOpenResult::Opened);
+    runtime.account->open(userB);
     REQUIRE(observer->readySettings.size() == 2);
     checkSettings(observer->readySettings.back(), {});
     REQUIRE(runtime.settings->updateScreenshotSettings(settingsB.screenshot));
     REQUIRE(runtime.settings->updateRecordingSettings(settingsB.recording));
     checkSettings(readSettings(*runtime.settings), settingsB);
-    REQUIRE(runtime.account->closeUserSession() == UserSessionCloseResult::Closed);
+    REQUIRE(std::holds_alternative<std::monostate>(ucf::service::test::signOutAndWait(*runtime.account)));
 
-    REQUIRE(openSeededGuest(*runtime.account, *runtime.warehouse, *runtime.clientInfo, userA) == UserDataOpenResult::Opened);
+    runtime.account->open(userA);
     REQUIRE(observer->readySettings.size() == 3);
     checkSettings(observer->readySettings.back(), settingsA);
 
@@ -168,16 +167,16 @@ TEST_CASE("FeatureSettingsService reloads isolated screenshot and recording sett
         {{RecordingSettingsTable::SettingsIdentifierField, "default", model::DBOperatorType::Equal}}) == 1);
     checkSettings(readSettings(*runtime.settings), settingsA);
 
-    REQUIRE(runtime.account->closeUserSession() == UserSessionCloseResult::Closed);
-    REQUIRE(openSeededGuest(*runtime.account, *runtime.warehouse, *runtime.clientInfo, userA) == UserDataOpenResult::Opened);
+    REQUIRE(std::holds_alternative<std::monostate>(ucf::service::test::signOutAndWait(*runtime.account)));
+    runtime.account->open(userA);
     REQUIRE(observer->readySettings.size() == 4);
     auto persistedA = settingsA;
     persistedA.screenshot.jpegQuality = 73;
     persistedA.recording.framesPerSecond = 30;
     checkSettings(observer->readySettings.back(), persistedA);
 
-    REQUIRE(runtime.account->closeUserSession() == UserSessionCloseResult::Closed);
-    REQUIRE(openSeededGuest(*runtime.account, *runtime.warehouse, *runtime.clientInfo, userB) == UserDataOpenResult::Opened);
+    REQUIRE(std::holds_alternative<std::monostate>(ucf::service::test::signOutAndWait(*runtime.account)));
+    runtime.account->open(userB);
     REQUIRE(observer->readySettings.size() == 5);
     checkSettings(observer->readySettings.back(), settingsB);
 }

@@ -23,6 +23,7 @@ set(MODULE_HEADER_BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/include)
 set(MODULE_HEADER_FILES
     include/UIView/UIViewExport.h
     include/UIView/UIViewModule.h
+    include/UIView/UIViewShell.h
 )
 
 set(MODULE_SOURCE_PRIVATE
@@ -46,7 +47,6 @@ set(MODULE_DEPENDENCIES_PRIVATE
     UIResourceTranslation
     UIResourceLoader
     UIResourceLoaderManager
-    UIViewCore
     UIViewModelSignalBridge
     UIViewSupport
     UIWindowUtilities
@@ -98,7 +98,7 @@ list(REMOVE_DUPLICATES MODULE_SOURCE_PRIVATE)
 list(REMOVE_DUPLICATES MODULE_PRIVATE_INCLUDE_DIRS)
 list(REMOVE_DUPLICATES MODULE_DEPENDENCIES_PRIVATE)
 
-set(MODULE_DEPENDENCIES_PUBLIC)
+set(MODULE_DEPENDENCIES_PUBLIC UIViewCore)
 
 set(MODULE_BUILD_INTERFACE_DIR
     ${CMAKE_CURRENT_SOURCE_DIR}/include

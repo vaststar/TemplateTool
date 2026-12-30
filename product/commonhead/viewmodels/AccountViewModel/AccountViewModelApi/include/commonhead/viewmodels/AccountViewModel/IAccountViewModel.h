@@ -1,6 +1,5 @@
 #pragma once
 
-#include <functional>
 #include <optional>
 #include <string>
 
@@ -9,41 +8,50 @@
 
 namespace commonHead::viewModels {
 
-enum class UserDataOpenResult { Opened, NothingToRestore, SignInRequired, VerificationFailed, Busy, Failed };
-enum class UserSessionCloseResult { Closed, NoSession, Busy, Failed };
-
-enum class RemoteSignInResult
+struct AccountSummary
 {
-    SignedIn,
+    std::string accountId;
+    std::string displayName;
+    bool guest;
+};
+
+enum class AccountSessionChange { SignedIn, SignedOut, SignInRequired };
+
+enum class AccountSignInKind { Startup, Guest, Password, Registration };
+enum class AccountSignInStatus { SignedIn, NoSavedAccount, Failed, AccountCreated };
+
+enum class AccountSignInError
+{
     Busy,
+    AlreadySignedIn,
     InvalidInput,
     InvalidCredentials,
     EmailTaken,
     AccountDisabled,
     RateLimited,
     ServerUnavailable,
+    SignInRequired,
+    VerificationFailed,
     LocalDataUnavailable,
-    RegisteredSignInRequired,
-    Failed,
-    AlreadySignedIn
+    Failed
 };
 
-using UserDataOpenCompletion = std::function<void(UserDataOpenResult)>;
-using RemoteSignInCompletion = std::function<void(RemoteSignInResult)>;
-
-struct ActiveAccount
+struct AccountSignInResult
 {
-    bool isGuest = true;
-    std::string userId;
-    std::string displayName;
-    bool isOffline = false;
+    AccountSignInStatus status;
+    std::optional<AccountSignInError> error;
 };
+
+enum class AccountSignOutResult { SignedOut, Busy, Failed };
 
 class IAccountViewModelCallback
 {
 public:
     virtual ~IAccountViewModelCallback() = default;
-    virtual void onUserSessionChanged() {}
+    virtual void onStartupSignInStarted() {}
+    virtual void onSignInFinished(AccountSignInKind, const AccountSignInResult&) {}
+    virtual void onSignOutFinished(AccountSignOutResult) {}
+    virtual void onAccountSessionChanged(AccountSessionChange) {}
 };
 
 class IAccountViewModel
@@ -54,14 +62,12 @@ public:
     using IViewModel::IViewModel;
     ~IAccountViewModel() override = default;
 
-    virtual void restoreLastSession(UserDataOpenCompletion complete) = 0;
-    virtual void enterGuest(UserDataOpenCompletion complete) = 0;
-    virtual void signIn(std::string email, std::string password, RemoteSignInCompletion complete) = 0;
-    virtual void registerAndSignIn(std::string email, std::string password, std::string displayName,
-                                   RemoteSignInCompletion complete) = 0;
-    [[nodiscard]] virtual UserSessionCloseResult closeUserSession() = 0;
-    [[nodiscard]] virtual std::optional<std::string> currentUserDataId() const = 0;
-    [[nodiscard]] virtual std::optional<ActiveAccount> currentAccount() const = 0;
+    virtual void signInLastAccount() = 0;
+    virtual void signInAsGuest() = 0;
+    virtual void signIn(std::string email, std::string password) = 0;
+    virtual void registerAndSignIn(std::string email, std::string password, std::string displayName) = 0;
+    virtual void signOut() = 0;
+    [[nodiscard]] virtual std::optional<AccountSummary> currentAccount() const = 0;
 };
 
 } // namespace commonHead::viewModels

@@ -58,45 +58,46 @@ void AccountService::onCoreFrameworkExit()
     mManager->stop();
 }
 
-void AccountService::restoreLastSession(UserDataOpenCompletion complete)
+void AccountService::readLastAccountId(AccountCompletion<std::optional<AccountId>> complete)
 {
-    mManager->restoreLastSession(std::move(complete));
+    mManager->readLastAccountId(std::move(complete));
 }
 
-void AccountService::enterGuest(UserDataOpenCompletion complete)
+void AccountService::signIn(SignInInput input, SignInCompletion complete)
 {
-    mManager->enterGuest(std::move(complete));
+    mManager->signIn(std::move(input), std::move(complete));
 }
 
-void AccountService::signIn(std::string email, std::string password, RemoteSignInCompletion complete)
+void AccountService::signInAsGuest(SignInCompletion complete)
 {
-    mManager->signIn(std::move(email), std::move(password), std::move(complete));
+    mManager->signInAsGuest(std::move(complete));
 }
 
-void AccountService::registerAndSignIn(std::string email, std::string password, std::string displayName,
-                                       RemoteSignInCompletion complete)
+void AccountService::registerAccount(Registration input, AccountCompletion<Account> complete)
 {
-    mManager->registerAndSignIn(std::move(email), std::move(password), std::move(displayName), std::move(complete));
+    mManager->registerAccount(std::move(input), std::move(complete));
 }
 
-UserSessionCloseResult AccountService::closeUserSession()
+void AccountService::signOut(AccountCompletion<std::monostate> complete)
 {
-    return mManager->closeUserSession();
+    mManager->signOut(std::move(complete));
 }
 
-std::optional<UserSession> AccountService::currentSession() const
+std::optional<AccountSession> AccountService::currentSession() const
 {
     return mManager->currentSession();
 }
 
-void AccountService::onUserSessionOpened(const UserSession& session)
+std::optional<AccountAccessToken> AccountService::accessToken(const AccountId& accountId,
+                                                            const SessionId& sessionId) const
 {
-    fireNotification(&IAccountServiceCallback::onUserSessionOpened, session);
+    return mManager->accessToken(accountId, sessionId);
 }
 
-void AccountService::onUserSessionClosed(const UserSession& session)
+void AccountService::onAccountSessionChanged(const std::optional<AccountSession>& previous,
+                                             const std::optional<AccountSession>& current, AccountSessionChange change)
 {
-    fireNotification(&IAccountServiceCallback::onUserSessionClosed, session);
+    fireNotification(&IAccountServiceCallback::onAccountSessionChanged, previous, current, change);
 }
 
 } // namespace ucf::service

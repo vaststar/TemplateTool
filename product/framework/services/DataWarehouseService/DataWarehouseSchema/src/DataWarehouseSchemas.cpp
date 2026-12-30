@@ -4,12 +4,13 @@ namespace db::schema{
 
 std::vector<ucf::service::model::DBTableModel> sharedDatabaseTables()
 {
-    return {SettingsTable{}, AccountStartupTable{}, RemoteAccountTable{}};
+    return {SettingsTable{}, AccountStartupTable{}};
 }
 
 std::vector<ucf::service::model::DBTableModel> userDatabaseTables()
 {
     return {
+        AccountTable{},
         UserContactTable{},
         PersonContactTable{},
         GroupContactTable{},
@@ -103,19 +104,16 @@ SettingsTable::SettingsTable()
 AccountStartupTable::AccountStartupTable()
     : ucf::service::model::DBTableModel(TableName,{
         {SlotField,        "INTEGER PRIMARY KEY CHECK (Slot = 1)"},
-        {GuestDataIdField, "TEXT"},
-        {LastDataIdField,  "TEXT"},
-        {RefreshTokenField, "TEXT"},
-        {GatewayOriginField, "TEXT"}
+        {LastAccountIdField, "TEXT"}
     })
 {
 }
 
-RemoteAccountTable::RemoteAccountTable()
+AccountTable::AccountTable()
     : ucf::service::model::DBTableModel(TableName,{
-        {RemoteUserIdField, "TEXT PRIMARY KEY NOT NULL COLLATE NOCASE"},
-        {UserDataIdField,   "TEXT UNIQUE NOT NULL"},
-        {DisplayNameField,  "TEXT NOT NULL DEFAULT ''"}
+        {AccountIdField,    "TEXT PRIMARY KEY NOT NULL"},
+        {DisplayNameField,  "TEXT NOT NULL"},
+        {RefreshTokenField, "TEXT"}
     })
 {
 }

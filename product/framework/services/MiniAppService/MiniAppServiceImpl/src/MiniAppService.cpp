@@ -135,16 +135,29 @@ void MiniAppService::onCoreFrameworkExit()
     SERVICE_LOG_DEBUG("CoreFramework exit notification received");
 }
 
-void MiniAppService::onUserSessionOpened(const UserSession& session)
+void MiniAppService::onAccountSessionChanged(const std::optional<AccountSession>& previous,
+                                      const std::optional<AccountSession>& current, AccountSessionChange)
+{
+    if (previous)
+    {
+        onUserSessionClosed(*previous);
+    }
+    if (current)
+    {
+        onUserSessionOpened(*current);
+    }
+}
+
+void MiniAppService::onUserSessionOpened(const AccountSession& session)
 {
     mDataPrivate->getMiniAppManager().onUserSessionOpened(session);
 }
 
-void MiniAppService::onUserSessionClosed(const UserSession& session)
+void MiniAppService::onUserSessionClosed(const AccountSession& session)
 {
     if (mDataPrivate->getMiniAppManager().onUserSessionClosed(session))
     {
-        fireNotification(&IMiniAppServiceCallback::onMiniAppSessionEnded, session.sessionId);
+        fireNotification(&IMiniAppServiceCallback::onMiniAppSessionEnded, session.id);
     }
 }
 

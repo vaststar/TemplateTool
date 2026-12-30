@@ -58,17 +58,17 @@ public:
     // ===== Lifecycle =====
     void activate();
     bool deactivate();
-    void onUserSessionOpened(const UserSession& session);
-    void onUserSessionClosed(const UserSession& session);
+    void onUserSessionOpened(const AccountSession& session);
+    void onUserSessionClosed(const AccountSession& session);
     void loadCameraDirectory();
     bool isCameraDirectoryReady() const;
 
 private:
     enum class LoadStage { Uninit, DbBound, Loading, Ready };
 
-    std::optional<UserSession> accountSession() const;
-    std::optional<UserSession> selectedDirectoryLocked() const;
-    bool isSelected(const UserSession& session) const;
+    std::optional<AccountSession> accountSession() const;
+    std::optional<AccountSession> selectedDirectoryLocked() const;
+    bool isSelected(const AccountSession& session) const;
     void clearDirectoryLocked();
 
     template <typename Method, typename... Args>
@@ -82,7 +82,7 @@ private:
     mutable std::mutex mMutex;
     bool mAccountCallbacksEnabled = false;
     LoadStage mLoadStage = LoadStage::Uninit;
-    std::optional<UserSession> mSession;
+    std::optional<AccountSession> mSession;
     std::size_t mLoadAttempt = 0;
 };
 

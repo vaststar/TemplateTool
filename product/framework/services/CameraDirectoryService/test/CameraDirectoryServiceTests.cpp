@@ -24,14 +24,12 @@
 #include <ucf/services/DataWarehouseService/IDataWarehouseService.h>
 #include <ucf/utilities/NotificationHelper/NotificationHelper.h>
 
-#include "AccountTestUserData.h"
+#include "AccountTestSessions.h"
 #include "AccountTestStorage.h"
 
 namespace {
 
 using namespace ucf::service;
-using ucf::service::test::openAndWait;
-using ucf::service::test::openSeededGuest;
 
 class TestCamera final : public model::ICameraEntry
 {
@@ -81,32 +79,38 @@ class TestAccountSessions final
 public:
     void publishSession(std::string sessionId)
     {
-        mSession = UserSession{"profile", std::move(sessionId), "user:profile"};
-        fireNotification(&IAccountServiceCallback::onUserSessionOpened, *mSession);
+        mSession = AccountSession{{"profile", AccountKind::Registered, {}}, std::move(sessionId), "user:profile"};
+        fireNotification(&IAccountServiceCallback::onAccountSessionChanged, std::optional<AccountSession>{}, mSession, AccountSessionChange::SignedIn);
     }
 
     std::string getServiceName() const override { return "TestAccountSessions"; }
-    void restoreLastSession(ucf::service::UserDataOpenCompletion) override {}
-    void signIn(std::string, std::string, ucf::service::RemoteSignInCompletion) override {}
-    void registerAndSignIn(std::string, std::string, std::string, ucf::service::RemoteSignInCompletion) override {}
-    void enterGuest(ucf::service::UserDataOpenCompletion) override {}
-    std::optional<UserSession> currentSession() const override { return mSession; }
+    void readLastAccountId(AccountCompletion<std::optional<AccountId>> done) override { done(std::optional<AccountId>{}); }
+    void signIn(SignInInput, SignInCompletion done) override { done(AccountError::Failed); }
+    void signInAsGuest(SignInCompletion done) override { done(AccountError::Failed); }
+    void registerAccount(Registration, AccountCompletion<Account> done) override { done(AccountError::Failed); }
+    std::optional<AccountAccessToken> accessToken(const AccountId&, const SessionId&) const override
+    {
+        return std::nullopt;
+    }
 
-    UserSessionCloseResult closeUserSession() override
+    std::optional<AccountSession> currentSession() const override { return mSession; }
+
+    void signOut(AccountCompletion<std::monostate> done) override
     {
         if (const auto ended = std::exchange(mSession, std::nullopt))
         {
-            fireNotification(&IAccountServiceCallback::onUserSessionClosed, *ended);
-            return UserSessionCloseResult::Closed;
+            fireNotification(&IAccountServiceCallback::onAccountSessionChanged, ended, mSession, AccountSessionChange::SignedOut);
+            done(std::monostate{});
+            return;
         }
-        return UserSessionCloseResult::NoSession;
+        done(AccountError::NoSession);
     }
 
 private:
     void initService() override {}
     void deinitService() override {}
 
-    std::optional<UserSession> mSession;
+    std::optional<AccountSession> mSession;
 };
 
 struct CameraRuntime
@@ -114,7 +118,8 @@ struct CameraRuntime
     const std::shared_ptr<ucf::framework::ICoreFramework> core = ucf::framework::createCoreFramework();
     const std::shared_ptr<IDataWarehouseService> warehouse = impl::createDataWarehouseService(core);
     const std::shared_ptr<IClientInfoService> clientInfo = impl::createClientInfoService(core);
-    const std::shared_ptr<IAccountService> account = impl::createAccountService(core);
+    const std::shared_ptr<test::AccountTestSessions> account =
+        std::make_shared<test::AccountTestSessions>(*warehouse, *clientInfo);
     const std::shared_ptr<ICameraDirectoryService> directory = impl::createCameraDirectoryService(core);
     const std::shared_ptr<fakes::FakeMediaService> media = std::make_shared<fakes::FakeMediaService>();
     std::unique_ptr<trompeloeil::expectation> mediaName;
@@ -167,9 +172,9 @@ TEST_CASE("CameraDirectoryService reloads isolated SQLite directories by user da
     const media::NetworkCameraSource sourceB{"rtsp://camera-b.invalid/live", "tcp", 2100, 3200};
     const auto cameraB = std::make_shared<TestCamera>(cameraId, "Camera B", sourceB);
 
-    REQUIRE(openAndWait(*runtime.account) == UserDataOpenResult::Opened);
+    REQUIRE(std::holds_alternative<AccountSession>(ucf::service::test::openGuest(*runtime.account)));
     REQUIRE(runtime.account->currentSession());
-    const auto userA = runtime.account->currentSession()->userDataId;
+    const auto userA = runtime.account->currentSession()->account.id;
     const std::string userB = userA != "00000000-0000-4000-8000-000000000001"
         ? "00000000-0000-4000-8000-000000000001" : "00000000-0000-4000-8000-000000000002";
     REQUIRE(runtime.directory->isCameraDirectoryReady());
@@ -185,7 +190,7 @@ TEST_CASE("CameraDirectoryService reloads isolated SQLite directories by user da
         {{diskOnlyId, "SQLite only", 0, 0, 7}}));
     CHECK_FALSE(runtime.directory->getCamera(diskOnlyId));
 
-    REQUIRE(runtime.account->closeUserSession() == UserSessionCloseResult::Closed);
+    REQUIRE(std::holds_alternative<std::monostate>(ucf::service::test::signOutAndWait(*runtime.account)));
     CHECK_FALSE(runtime.directory->isCameraDirectoryReady());
     CHECK(runtime.directory->getCameras().empty());
     CHECK_FALSE(runtime.directory->getCamera(cameraId));
@@ -193,7 +198,7 @@ TEST_CASE("CameraDirectoryService reloads isolated SQLite directories by user da
     CHECK(runtime.directory->getCameras().empty());
     CHECK(observer->addedCount == 1);
 
-    REQUIRE(openSeededGuest(*runtime.account, *runtime.warehouse, *runtime.clientInfo, userB) == UserDataOpenResult::Opened);
+    runtime.account->open(userB);
     REQUIRE(runtime.directory->isCameraDirectoryReady());
     CHECK(runtime.directory->getCameras().empty());
     runtime.directory->addCameras({cameraB});
@@ -208,8 +213,8 @@ TEST_CASE("CameraDirectoryService reloads isolated SQLite directories by user da
     CHECK(savedB->getDisplayName() == "Camera B");
     CHECK_FALSE(runtime.directory->getCamera(diskOnlyId));
 
-    REQUIRE(runtime.account->closeUserSession() == UserSessionCloseResult::Closed);
-    REQUIRE(openSeededGuest(*runtime.account, *runtime.warehouse, *runtime.clientInfo, userA) == UserDataOpenResult::Opened);
+    REQUIRE(std::holds_alternative<std::monostate>(ucf::service::test::signOutAndWait(*runtime.account)));
+    runtime.account->open(userA);
     REQUIRE(runtime.directory->isCameraDirectoryReady());
     const auto savedA = runtime.directory->getCamera(cameraId);
     REQUIRE(savedA);
@@ -262,7 +267,7 @@ TEST_CASE("CameraDirectoryService drops reads from a previous session of the sam
     account->publishSession("first");
     directory->initComponent();
     REQUIRE(pendingCameraReads.size() == 1);
-    REQUIRE(account->closeUserSession() == UserSessionCloseResult::Closed);
+    REQUIRE(std::holds_alternative<std::monostate>(ucf::service::test::signOutAndWait(*account)));
     directory->addCameras({std::make_shared<TestCamera>("signed-out", "Signed out", media::LocalCameraSource{})});
     CHECK(directory->getCameras().empty());
     CHECK(observer->addedCount == 0);

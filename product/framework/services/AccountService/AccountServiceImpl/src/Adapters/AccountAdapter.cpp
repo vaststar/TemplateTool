@@ -11,7 +11,7 @@
 #include <ucf/services/NetworkService/model/HttpRestResponse.h>
 #include <ucf/services/RemoteEndpointService/IRemoteEndpointService.h>
 #include <ucf/utilities/JsonUtils/JsonValue.h>
-#include <ucf/utilities/UUIDUtils/UUIDUtils.h>
+#include <ucf/services/AccountService/AccountTypes.h>
 
 namespace ucf::adapter {
 namespace {
@@ -19,7 +19,7 @@ namespace {
 using namespace service::network::http;
 using service::RemoteServiceKind;
 using utilities::JsonValue;
-using Error = RemoteAccountErrorKind;
+using Error = AccountErrorKind;
 
 struct Route
 {
@@ -34,7 +34,6 @@ struct Request
 {
     Route route;
     JsonValue payload;
-    std::optional<std::string_view> credentialOrigin = std::nullopt;
     std::optional<std::string_view> bearerToken = std::nullopt;
 };
 
@@ -83,12 +82,12 @@ Error serverError(int status, std::uint32_t code)
     }
 }
 
-std::variant<JsonValue, RemoteAccountError> decodeResponse(const HttpRestResponse& response, int expectedStatus)
+std::variant<JsonValue, AccountError> decodeResponse(const HttpRestResponse& response, int expectedStatus)
 {
     const int status = response.getHttpResponseCode();
     if (const auto error = response.getErrorData())
     {
-        return RemoteAccountError{transportError(error->errorType), status};
+        return AccountError{transportError(error->errorType), status};
     }
 
     const auto envelope = JsonValue::parse(response.getResponseBody());
@@ -96,19 +95,13 @@ std::variant<JsonValue, RemoteAccountError> decodeResponse(const HttpRestRespons
     if (status != expectedStatus)
     {
         const auto serviceCode = code.value_or(0);
-        return RemoteAccountError{serverError(status, serviceCode), status, serviceCode};
+        return AccountError{serverError(status, serviceCode), status, serviceCode};
     }
     if (!code || *code != 0)
     {
-        return RemoteAccountError{Error::InvalidResponse, status, code.value_or(0)};
+        return AccountError{Error::InvalidResponse, status, code.value_or(0)};
     }
     return envelope.get("data");
-}
-
-bool isUserId(const std::string& id)
-{
-    return std::all_of(id.begin(), id.end(), [](unsigned char ch) { return ch < 0x80; })
-        && utilities::UUIDUtils::isValidUUID(id);
 }
 
 bool isHeaderToken(std::string_view token)
@@ -118,19 +111,31 @@ bool isHeaderToken(std::string_view token)
     });
 }
 
-std::optional<RemoteAccountUser> parseUser(const JsonValue& data)
+bool normalizeUserId(std::string& id)
+{
+    for (auto& ch : id)
+    {
+        if (ch >= 'A' && ch <= 'F')
+        {
+            ch += 'a' - 'A';
+        }
+    }
+    return id != service::GuestAccountId && service::isAccountId(id);
+}
+
+std::optional<AccountUser> parseUser(const JsonValue& data)
 {
     auto userId = data.get("id").asString();
     auto email = data.get("email").asString();
     auto name = data.get("name").asString();
-    if (!userId || !isUserId(*userId) || !email || email->empty() || !name)
+    if (!userId || !normalizeUserId(*userId) || !email || email->empty() || !name)
     {
         return std::nullopt;
     }
-    return RemoteAccountUser{std::move(*userId), std::move(*email), std::move(*name)};
+    return AccountUser{std::move(*userId), std::move(*email), std::move(*name)};
 }
 
-std::optional<RemoteAccountTokens> parseTokens(const JsonValue& data, const std::string& gatewayOrigin)
+std::optional<AccountTokens> parseTokens(const JsonValue& data)
 {
     auto accessToken = data.get("access_token").asString();
     auto refreshToken = data.get("refresh_token").asString();
@@ -140,36 +145,36 @@ std::optional<RemoteAccountTokens> parseTokens(const JsonValue& data, const std:
     {
         return std::nullopt;
     }
-    return RemoteAccountTokens{
-        {std::move(*accessToken), gatewayOrigin},
-        {std::move(*refreshToken), gatewayOrigin},
+    return AccountTokens{
+        {std::move(*accessToken)},
+        {std::move(*refreshToken)},
         std::chrono::seconds(*expiresIn)
     };
 }
 
-std::optional<RemoteAccountLogin> parseLogin(const JsonValue& data, const std::string& gatewayOrigin)
+std::optional<AccountLogin> parseLogin(const JsonValue& data)
 {
     auto user = parseUser(data.get("user"));
-    auto tokens = parseTokens(data.get("tokens"), gatewayOrigin);
+    auto tokens = parseTokens(data.get("tokens"));
     if (!user || !tokens)
     {
         return std::nullopt;
     }
-    return RemoteAccountLogin{std::move(*user), std::move(*tokens)};
+    return AccountLogin{std::move(*user), std::move(*tokens)};
 }
 
-std::optional<RemoteAccountProfile> parseProfile(const JsonValue& data, const std::string&)
+std::optional<AccountProfile> parseProfile(const JsonValue& data)
 {
     auto userId = data.get("user_id").asString();
     auto displayName = data.get("display_name").asString();
-    if (!userId || !isUserId(*userId) || !displayName)
+    if (!userId || !normalizeUserId(*userId) || !displayName)
     {
         return std::nullopt;
     }
-    return RemoteAccountProfile{std::move(*userId), std::move(*displayName)};
+    return AccountProfile{std::move(*userId), std::move(*displayName)};
 }
 
-std::optional<bool> parseLogout(const JsonValue& data, const std::string&)
+std::optional<bool> parseLogout(const JsonValue& data)
 {
     if (data.get("ok").asBool().value_or(false))
     {
@@ -180,11 +185,11 @@ std::optional<bool> parseLogout(const JsonValue& data, const std::string&)
 
 template <typename T, typename Parser>
 std::string sendRequest(const std::weak_ptr<framework::ICoreFramework>& coreFramework,
-                        const Request& request, Parser parse, RemoteAccountCallback<T> done)
+                        const Request& request, Parser parse, AccountCallback<T> done)
 {
     if (request.bearerToken && !isHeaderToken(*request.bearerToken))
     {
-        done(RemoteAccountError{Error::InvalidInput});
+        done(AccountError{Error::InvalidInput});
         return {};
     }
 
@@ -192,28 +197,22 @@ std::string sendRequest(const std::weak_ptr<framework::ICoreFramework>& coreFram
     const auto endpoints = core ? core->getService<service::IRemoteEndpointService>().lock() : nullptr;
     if (!endpoints)
     {
-        done(RemoteAccountError{Error::EndpointUnavailable});
+        done(AccountError{Error::EndpointUnavailable});
         return {};
     }
 
     const auto resolved = endpoints->getEndpoint(request.route.service);
     if (const auto* error = std::get_if<service::RemoteEndpointError>(&resolved))
     {
-        done(RemoteAccountError{Error::EndpointUnavailable, 0, 0, *error});
+        done(AccountError{Error::EndpointUnavailable, 0, 0, *error});
         return {};
     }
     const auto& endpoint = std::get<service::RemoteServiceEndpoint>(resolved);
-    if (request.credentialOrigin && *request.credentialOrigin != endpoint.origin)
-    {
-        done(RemoteAccountError{Error::CredentialOriginMismatch});
-        return {};
-    }
-
     const auto network = core->getService<service::INetworkService>().lock();
     const auto httpManager = network ? network->getNetworkHttpManager().lock() : nullptr;
     if (!httpManager)
     {
-        done(RemoteAccountError{Error::ServiceUnavailable});
+        done(AccountError{Error::ServiceUnavailable});
         return {};
     }
 
@@ -236,20 +235,20 @@ std::string sendRequest(const std::weak_ptr<framework::ICoreFramework>& coreFram
 
     const auto requestId = restRequest.getRequestId();
     httpManager->sendHttpRestRequest(restRequest,
-        [expectedStatus = request.route.successStatus, gatewayOrigin = endpoint.origin,
+        [expectedStatus = request.route.successStatus,
          parse, done = std::move(done)](const HttpRestResponse& response) {
             const auto decoded = decodeResponse(response, expectedStatus);
-            if (const auto* error = std::get_if<RemoteAccountError>(&decoded))
+            if (const auto* error = std::get_if<AccountError>(&decoded))
             {
                 done(*error);
                 return;
             }
-            if (auto result = parse(std::get<JsonValue>(decoded), gatewayOrigin))
+            if (auto result = parse(std::get<JsonValue>(decoded)))
             {
                 done(std::move(*result));
                 return;
             }
-            done(RemoteAccountError{Error::InvalidResponse, response.getHttpResponseCode()});
+            done(AccountError{Error::InvalidResponse, response.getHttpResponseCode()});
         });
     return requestId;
 }
@@ -263,50 +262,49 @@ AccountAdapter::AccountAdapter(std::weak_ptr<framework::ICoreFramework> coreFram
 
 std::string AccountAdapter::registerAccount(const std::string& email, const std::string& password,
                                             const std::string& displayName,
-                                            RemoteAccountCallback<RemoteAccountUser> done) const
+                                            AccountCallback<AccountUser> done) const
 {
     const Request request{registerRoute, JsonValue::object({
         {"email", email}, {"password", password}, {"name", displayName}})};
-    return sendRequest(mCoreFramework, request,
-        [](const JsonValue& data, const std::string&) { return parseUser(data); }, std::move(done));
+    return sendRequest(mCoreFramework, request, parseUser, std::move(done));
 }
 
 std::string AccountAdapter::login(const std::string& email, const std::string& password,
-                                  RemoteAccountLoginCallback done) const
+                                  AccountLoginCallback done) const
 {
     const Request request{loginRoute, JsonValue::object({{"email", email}, {"password", password}})};
     return sendRequest(mCoreFramework, request, parseLogin, std::move(done));
 }
 
-std::string AccountAdapter::refresh(const RemoteRefreshToken& credential,
-                                    RemoteAccountCallback<RemoteAccountTokens> done) const
+std::string AccountAdapter::refresh(const RefreshToken& credential,
+                                    AccountCallback<AccountTokens> done) const
 {
     if (credential.value.empty())
     {
-        done(RemoteAccountError{Error::InvalidInput});
+        done(AccountError{Error::InvalidInput});
         return {};
     }
 
-    const Request request{refreshRoute, JsonValue::object({{"refresh_token", credential.value}}), credential.gatewayOrigin};
+    const Request request{refreshRoute, JsonValue::object({{"refresh_token", credential.value}})};
     return sendRequest(mCoreFramework, request, parseTokens, std::move(done));
 }
 
-std::string AccountAdapter::logout(const RemoteRefreshToken& credential, RemoteAccountCallback<bool> done) const
+std::string AccountAdapter::logout(const RefreshToken& credential, AccountCallback<bool> done) const
 {
     if (credential.value.empty())
     {
-        done(RemoteAccountError{Error::InvalidInput});
+        done(AccountError{Error::InvalidInput});
         return {};
     }
 
-    const Request request{logoutRoute, JsonValue::object({{"refresh_token", credential.value}}), credential.gatewayOrigin};
+    const Request request{logoutRoute, JsonValue::object({{"refresh_token", credential.value}})};
     return sendRequest(mCoreFramework, request, parseLogout, std::move(done));
 }
 
-std::string AccountAdapter::getProfile(const RemoteAccessToken& credential,
-                                       RemoteAccountCallback<RemoteAccountProfile> done) const
+std::string AccountAdapter::getProfile(const AccessToken& credential,
+                                       AccountCallback<AccountProfile> done) const
 {
-    const Request request{profileRoute, JsonValue{}, credential.gatewayOrigin, credential.value};
+    const Request request{profileRoute, JsonValue{}, credential.value};
     return sendRequest(mCoreFramework, request, parseProfile, std::move(done));
 }
 

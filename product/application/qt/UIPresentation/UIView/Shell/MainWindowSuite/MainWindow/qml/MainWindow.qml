@@ -60,7 +60,7 @@ ApplicationWindow
     {
         id: titleBar
         appWindow: root
-        onRemoteSignInRequested: root.controller.requestRemoteSignIn()
+        onAccountSignInRequested: root.controller.requestAccountSignIn()
         onCloseSessionRequested: root.controller.requestCloseUserSession()
     }
 

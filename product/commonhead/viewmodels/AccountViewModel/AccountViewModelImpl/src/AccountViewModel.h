@@ -22,20 +22,21 @@ public:
     explicit AccountViewModel(commonHead::ICommonHeadFrameworkWptr commonHeadFramework);
 
     std::string getViewModelName() const override;
-    void restoreLastSession(UserDataOpenCompletion complete) override;
-    void enterGuest(UserDataOpenCompletion complete) override;
-    void signIn(std::string email, std::string password, RemoteSignInCompletion complete) override;
-    void registerAndSignIn(std::string email, std::string password, std::string displayName,
-                           RemoteSignInCompletion complete) override;
-    UserSessionCloseResult closeUserSession() override;
-    std::optional<std::string> currentUserDataId() const override;
-    std::optional<ActiveAccount> currentAccount() const override;
+    void signInLastAccount() override;
+    void signInAsGuest() override;
+    void signIn(std::string email, std::string password) override;
+    void registerAndSignIn(std::string email, std::string password, std::string displayName) override;
+    void signOut() override;
+    std::optional<AccountSummary> currentAccount() const override;
 
 private:
     void init() override;
-    void onUserSessionOpened(const ucf::service::UserSession&) override;
-    void onUserSessionClosed(const ucf::service::UserSession&) override;
+    void onAccountSessionChanged(const std::optional<ucf::service::AccountSession>& previous,
+                                 const std::optional<ucf::service::AccountSession>& current,
+                                 ucf::service::AccountSessionChange change) override;
 
+    [[nodiscard]] ucf::service::SignInCompletion signInCompletion(AccountSignInKind kind, bool created = false);
+    void finishSignIn(AccountSignInKind kind, const AccountSignInResult& result);
     [[nodiscard]] std::shared_ptr<ucf::service::IAccountService> lockService() const;
 };
 

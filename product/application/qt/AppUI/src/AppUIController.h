@@ -9,12 +9,12 @@
 #include <UIViewCore/UIViewController.h>
 
 namespace commonHead::viewModels{
-    class IAccountViewModel;
     class IAppUIViewModel;
     class IClientInfoViewModel;
 }
 
 class AppContext;
+class UIViewShell;
 class UIIPCServerHelper;
 class UIStabilityMonitor;
 class UIScreenMonitor;
@@ -36,25 +36,19 @@ public:
 protected:
     void init() override;
     void onThemeChanged() override;
-    bool event(QEvent* event) override;
 
 private slots:
     void onAppConfigInitialized();
     void onAppConfigInitializationFailed(const QString& reason);
 
 private:
-    enum class OnboardingEntry { Startup, Welcome, GuestSignIn };
-
-    void showOnboardingView(OnboardingEntry entry);
-    void closeUserSession();
     void applyConfiguredLanguage();
     void initializeTheme();
     void syncQtColorScheme();
     void onQtColorSchemeChanged(Qt::ColorScheme scheme);
-    void showMainWindow();
 
 private:
-    std::shared_ptr<commonHead::viewModels::IAccountViewModel> mAccountViewModel;
+    std::unique_ptr<UIViewShell> mViewShell;
 
     std::shared_ptr<commonHead::viewModels::IAppUIViewModel> mAppUIViewModel;
     std::shared_ptr<commonHead::viewModels::IClientInfoViewModel> mClientInfoViewModel;

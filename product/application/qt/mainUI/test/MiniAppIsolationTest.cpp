@@ -37,7 +37,6 @@ using ucf::utilities::SystemUtils;
 const auto kAppId = QStringLiteral("test.account-isolation");
 const auto kAppName = QStringLiteral("Account Isolation Test");
 const auto kDataA = QUuid::createUuid().toString(QUuid::WithoutBraces);
-const auto kDataB = QUuid::createUuid().toString(QUuid::WithoutBraces);
 bool testPassed = false;
 
 void require(bool condition, const char* message)
@@ -80,13 +79,14 @@ std::filesystem::path startupDatabase()
     return dataRoot() / "shared" / "shared_database.db";
 }
 
-void seedGuestData()
+void seedRegisteredAccount()
 {
     executeSql(startupDatabase(), QStringLiteral(
-        "CREATE TABLE AccountStartup(Slot INTEGER PRIMARY KEY, GuestDataId TEXT, LastDataId TEXT, RefreshToken TEXT, GatewayOrigin TEXT);"
-        "INSERT INTO AccountStartup VALUES(1, '%1', '%1', NULL, NULL);").arg(kDataA).toUtf8());
-    executeSql(dataRoot() / "users" / kDataA.toStdString() / "data.db",
-               "CREATE TABLE TestMarker(id INTEGER);");
+        "CREATE TABLE AccountStartup(Slot INTEGER PRIMARY KEY, LastAccountId TEXT);"
+        "INSERT INTO AccountStartup VALUES(1, '%1');").arg(kDataA).toUtf8());
+    executeSql(dataRoot() / "users" / kDataA.toStdString() / "data.db", QStringLiteral(
+        "CREATE TABLE Account(AccountId TEXT PRIMARY KEY NOT NULL, DisplayName TEXT NOT NULL, RefreshToken TEXT);"
+        "INSERT INTO Account VALUES('%1', 'Account A', 'test-refresh');").arg(kDataA).toUtf8());
 }
 
 class StorageProbe
@@ -282,11 +282,8 @@ void closeSession(QQuickWindow& main, QWidget* miniApp)
             "Logout did not close the mini-app and return to Onboarding");
 }
 
-QQuickWindow& enterSeededGuest(const QString& dataId)
+QQuickWindow& enterGuest()
 {
-    // The test switches fixture data roots while the guest session is closed.
-    executeSql(startupDatabase(), QStringLiteral(
-        "UPDATE AccountStartup SET GuestDataId = '%1' WHERE Slot = 1;").arg(dataId).toUtf8());
     auto* onboarding = visibleWindow(u"OnboardingWindow");
     require(onboarding, "Cannot find Onboarding");
     click(namedItem(*onboarding, QStringLiteral("enterGuestButton")));
@@ -318,29 +315,34 @@ void runScenario()
     launchMiniApp(firstMain);
     expectStorage(server, {});
     qInfo("A started with empty Cookie and localStorage and wrote its markers");
-    closeSession(firstMain, miniAppWindow());
-
-    auto& mainB = enterSeededGuest(kDataB);
-    server.begin("B");
-    launchMiniApp(mainB);
-    expectStorage(server, {});
-    qInfo("B ran the same package with an empty Cookie and localStorage");
-    closeSession(mainB, miniAppWindow());
-
-    auto& mainA = enterSeededGuest(kDataA);
-    server.begin();
-    launchMiniApp(mainA);
-    expectStorage(server, QStringLiteral("A"));
-    qInfo("A signed in again and read its own persisted Cookie and localStorage");
-
     QPointer loadedWindow(miniAppWindow());
     require(loadedWindow && loadedWindow->close(), "Cannot close the completed mini-app");
     require(QTest::qWaitFor([&] { return loadedWindow.isNull(); }, 5'000), "Completed mini-app still exists");
     server.begin();
+    launchMiniApp(firstMain);
+    expectStorage(server, QStringLiteral("A"));
+    closeSession(firstMain, miniAppWindow());
+
+    auto& guest = enterGuest();
+    server.begin("Guest");
+    launchMiniApp(guest);
+    expectStorage(server, {});
+    qInfo("Guest ran the same package with an empty Cookie and localStorage");
+    closeSession(guest, miniAppWindow());
+
+    auto& resumedGuest = enterGuest();
+    server.begin();
+    launchMiniApp(resumedGuest);
+    expectStorage(server, QStringLiteral("Guest"));
+    qInfo("Guest re-entry restored its own Cookie and localStorage");
+    loadedWindow = miniAppWindow();
+    require(loadedWindow && loadedWindow->close(), "Cannot close the completed mini-app");
+    require(QTest::qWaitFor([&] { return loadedWindow.isNull(); }, 5'000), "Completed mini-app still exists");
+    server.begin();
     server.stallNextLoad = true;
-    launchMiniApp(mainA);
+    launchMiniApp(resumedGuest);
     require(QTest::qWaitFor([&] { return server.loadWasStalled; }, 12'000), "Mini-app did not reach the stalled load");
-    closeSession(mainA, miniAppWindow());
+    closeSession(resumedGuest, miniAppWindow());
     server.releaseLoad();
     QTest::qWait(350);
     require(!miniAppWindow() && server.reports.empty(), "The stale load ran after logout");
@@ -390,7 +392,10 @@ int main(int argc, char* argv[])
         writePackageFile("manifest.json",
                          R"({"id":"test.account-isolation","name":"Account Isolation Test","version":"1","entry":"index.html"})");
         writePackageFile("index.html", "<title>Account isolation test</title>");
-        seedGuestData();
+        qputenv("TEMPLATETOOL_SERVER_URL", "https://localhost:1");
+        qputenv("NO_PROXY", "localhost,127.0.0.1");
+        qputenv("no_proxy", "localhost,127.0.0.1");
+        seedRegisteredAccount();
 
         require(Main{}.runMain(argc, argv) == 0 && testPassed,
                 "The production app did not finish the mini-app isolation test");

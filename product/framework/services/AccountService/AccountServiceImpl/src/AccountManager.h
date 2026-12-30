@@ -1,16 +1,12 @@
 #pragma once
 
-#include <cstdint>
-#include <memory>
+#include <atomic>
 #include <mutex>
-#include <optional>
 
-#include <ucf/CoreFramework/ICoreFramework.h>
-#include <ucf/services/AccountService/AccountTypes.h>
 #include <ucf/utilities/ThreadPoolUtils/ThreadPoolWrapper.h>
 
 #include "AccountModel.h"
-#include "RemoteAuthSession.h"
+#include "Adapters/AccountAdapter.h"
 
 namespace ucf::service {
 
@@ -20,46 +16,54 @@ class AccountManager final : public std::enable_shared_from_this<AccountManager>
 {
 public:
     explicit AccountManager(framework::ICoreFrameworkWPtr coreFramework);
-    ~AccountManager();
 
     void setNotificationSink(std::weak_ptr<IAccountNotificationSink> sink);
-    void restoreLastSession(UserDataOpenCompletion complete);
-    void enterGuest(UserDataOpenCompletion complete);
-    void signIn(std::string email, std::string password, RemoteSignInCompletion complete);
-    void registerAndSignIn(std::string email, std::string password, std::string displayName, RemoteSignInCompletion complete);
-    [[nodiscard]] UserSessionCloseResult closeUserSession();
-    [[nodiscard]] std::optional<UserSession> currentSession() const;
+    void readLastAccountId(AccountCompletion<std::optional<AccountId>> complete);
+    void signIn(SignInInput input, SignInCompletion complete);
+    void signInAsGuest(SignInCompletion complete);
+    void registerAccount(Registration input, AccountCompletion<Account> complete);
+    void signOut(AccountCompletion<std::monostate> complete);
+    [[nodiscard]] std::optional<AccountSession> currentSession() const;
+    [[nodiscard]] std::optional<AccountAccessToken> accessToken(const AccountId& accountId,
+                                                               const SessionId& sessionId) const;
     void stop();
 
 private:
-    enum class OpenOperation { Restore, EnterGuest };
+    struct ActiveSelection
+    {
+        AccountId accountId;
+        SessionId sessionId;
 
-    void requestOpen(OpenOperation operation, UserDataOpenCompletion complete);
-    void runOpen(OpenOperation operation, const UserDataOpenCompletion& complete);
-    void startRestore(const UserDataOpenCompletion& complete);
-    void postRestoreResult(const UserDataOpenCompletion& complete, const RestoreTarget& target,
-                           RemoteRestoreOutcome outcome) noexcept;
-    void finishRestore(const UserDataOpenCompletion& complete, const RestoreTarget& target, RemoteRestoreOutcome outcome);
-    void completeOpen(const UserDataOpenCompletion& complete, AccountModel::OpenResult opened) noexcept;
+        bool operator==(const ActiveSelection&) const = default;
+    };
 
-    void requestRemoteSignIn(std::string email, std::string password,
-                             std::optional<std::string> registrationName, RemoteSignInCompletion complete);
-    [[nodiscard]] bool isRemoteSignInActive(std::uint64_t operation) const;
-    void postRemoteSignInResult(std::uint64_t operation, const RemoteSignInCompletion& complete,
-                                RemoteSignInOutcome outcome) noexcept;
-    void finishRemoteSignIn(std::uint64_t operation, const RemoteSignInCompletion& complete, RemoteSignInOutcome outcome);
-    [[nodiscard]] RemoteSignInResult activateRemoteSignIn(RemoteSignInOutcome& outcome);
-    void rememberRemoteSession(const UserDataId& dataId, const adapter::RemoteRefreshToken& token) noexcept;
+    using WorkerTask = std::function<void(AccountManager&)>;
+    using CommandError = std::function<void(AccountError)>;
 
-    const std::unique_ptr<AccountModel> mAccountModel;
-    const std::unique_ptr<RemoteAuthSession> mRemoteAuthSession;
-    mutable std::mutex mMutex;
-    std::optional<UserSession> mSession;
+    bool post(WorkerTask task);
+    void startCommand(WorkerTask task, CommandError onError);
+
+    void signInWithPassword(const PasswordSignIn& input, const SignInCompletion& complete);
+    void signInWithSavedCredential(const SavedSignIn& input, const SignInCompletion& complete);
+    void finishSignIn(const SignInCompletion& complete, AccountResult<AccountSession> result);
+    [[nodiscard]] AccountResult<AccountSession> activate(AccountResult<AccountId> prepared);
+    void refreshInBackground(ActiveSelection selection);
+    void finishRefresh(const ActiveSelection& selection, adapter::AccountResult<adapter::AccountTokens> result);
+    [[nodiscard]] AccountResult<std::monostate> endSession();
+    void requestLogout(std::string refreshToken) const;
+    void publishSession(const std::optional<AccountSession>& previous, std::optional<ActiveSelection> selection,
+                        AccountSessionChange change);
+    [[nodiscard]] std::optional<AccountSession> currentSessionLocked() const;
+
+    const std::unique_ptr<AccountModel> mModel;
+    const adapter::AccountAdapter mAdapter;
+    mutable std::mutex mSessionMutex;
+    std::optional<ActiveSelection> mActiveSelection;
     std::weak_ptr<IAccountNotificationSink> mSink;
-    std::optional<std::uint64_t> mRemoteOperation;
-    std::uint64_t mNextRemoteOperation = 0;
+
+    // Commands and authentication responses are serialized on the account worker.
     bool mBusy = false;
-    bool mStopping = false;
+    std::atomic_bool mStopping{false};
     utilities::ThreadPoolWrapper mWorker;
 };
 

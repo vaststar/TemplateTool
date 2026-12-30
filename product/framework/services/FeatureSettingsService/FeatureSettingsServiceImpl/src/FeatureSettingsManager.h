@@ -38,15 +38,15 @@ public:
 
     void activate();
     void deactivate();
-    void onUserSessionOpened(const UserSession& session, std::function<void()> ready);
-    void onUserSessionClosed(const UserSession& session);
+    void onUserSessionOpened(const AccountSession& session, std::function<void()> ready);
+    void onUserSessionClosed(const AccountSession& session);
 
 private:
-    std::optional<UserSession> accountSession() const;
-    std::optional<UserSession> selectedSettingsLocked() const;
+    std::optional<AccountSession> accountSession() const;
+    std::optional<AccountSession> selectedSettingsLocked() const;
     void clearSelectionLocked();
-    bool isSelected(const UserSession& session) const;
-    void loadSettings(const UserSession& session, std::size_t attempt, std::function<void()> ready);
+    bool isSelected(const AccountSession& session) const;
+    void loadSettings(const AccountSession& session, std::size_t attempt, std::function<void()> ready);
 
     template <typename Settings, typename Update>
     bool updateSettings(const Settings& settings, Update update, const std::function<void()>& changed);
@@ -55,7 +55,7 @@ private:
     const std::unique_ptr<FeatureSettingsModel> mModel;
     mutable std::mutex mMutex;
     bool mActive = false;
-    std::optional<UserSession> mSession;
+    std::optional<AccountSession> mSession;
     std::size_t mLoadAttempt = 0;
 };
 

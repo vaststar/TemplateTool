@@ -1,53 +1,103 @@
 #pragma once
 
+#include <algorithm>
+#include <chrono>
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <variant>
+
+#include <ucf/utilities/UUIDUtils/UUIDUtils.h>
 
 namespace ucf::service {
 
-// Locally generated key for users/<UserDataId>; remote users are mapped by server userId.
-using UserDataId = std::string;
+using AccountId = std::string;
+using SessionId = std::string;
+inline constexpr std::string_view GuestAccountId = "guest";
 
-struct RemoteAccountIdentity
+enum class AccountKind { Guest, Registered };
+enum class AccountSessionChange { SignedIn, SignedOut, CredentialsRejected };
+
+[[nodiscard]] inline bool isAccountId(const AccountId& id)
 {
-    std::string userId;
+    return id == GuestAccountId || (std::ranges::all_of(id, [](char ch) {
+        return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || ch == '-';
+    }) && utilities::UUIDUtils::isValidUUID(id));
+}
+
+struct Account
+{
+    AccountId id;
+    AccountKind kind;
     std::string displayName;
 
-    bool operator==(const RemoteAccountIdentity&) const = default;
+    bool operator==(const Account&) const = default;
 };
 
-struct UserSession
+struct AccountSession
 {
-    UserDataId userDataId;
-    std::string sessionId;
+    Account account;
+    SessionId id;
     std::string dbId;
-    std::optional<RemoteAccountIdentity> remoteAccount{};
-    bool remoteOnline = false;
 
-    bool operator==(const UserSession&) const = default;
+    bool operator==(const AccountSession&) const = default;
 };
 
-enum class UserDataOpenResult { Opened, NothingToRestore, SignInRequired, VerificationFailed, Busy, Failed };
-enum class UserSessionCloseResult { Closed, NoSession, Busy, Failed };
-
-enum class RemoteSignInResult
+struct AccountAccessToken
 {
-    SignedIn,
+    std::string value;
+    std::chrono::steady_clock::time_point expiresAt;
+};
+
+struct AccountCredentials
+{
+    std::string refreshToken;
+    std::optional<AccountAccessToken> accessToken;
+};
+
+struct PasswordSignIn
+{
+    std::string email;
+    std::string password;
+};
+
+struct SavedSignIn
+{
+    AccountId accountId;
+};
+
+using SignInInput = std::variant<PasswordSignIn, SavedSignIn>;
+
+struct Registration
+{
+    PasswordSignIn credentials;
+    std::string displayName;
+};
+
+enum class AccountError
+{
     Busy,
+    NoSession,
+    AlreadySignedIn,
     InvalidInput,
     InvalidCredentials,
     EmailTaken,
     AccountDisabled,
     RateLimited,
     ServerUnavailable,
+    SignInRequired,
+    VerificationFailed,
     LocalDataUnavailable,
-    RegisteredSignInRequired,
-    Failed,
-    AlreadySignedIn
+    Failed
 };
 
-using UserDataOpenCompletion = std::function<void(UserDataOpenResult)>;
-using RemoteSignInCompletion = std::function<void(RemoteSignInResult)>;
+template <typename T>
+using AccountResult = std::variant<T, AccountError>;
+
+template <typename T>
+using AccountCompletion = std::function<void(AccountResult<T>)>;
+
+using SignInCompletion = AccountCompletion<AccountSession>;
 
 } // namespace ucf::service

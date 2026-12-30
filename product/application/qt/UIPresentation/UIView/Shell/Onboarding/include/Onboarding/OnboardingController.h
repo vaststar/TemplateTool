@@ -6,11 +6,7 @@
 #include <QtQml/qqmlregistration.h>
 #include <UIViewCore/UIViewController.h>
 
-namespace commonHead::viewModels {
-enum class UserDataOpenResult;
-enum class RemoteSignInResult;
-class IAccountViewModel;
-}
+#include <commonhead/viewmodels/AccountViewModel/IAccountViewModel.h>
 
 namespace UIViewModelSignalBridge {
 class AccountViewModelEmitter;
@@ -24,6 +20,7 @@ class OnboardingController : public UIViewController
     Q_PROPERTY(bool authenticating READ authenticating NOTIFY openingChanged)
     Q_PROPERTY(QString message READ message NOTIFY messageChanged)
     Q_PROPERTY(bool restoreAtStartup MEMBER mRestoreAtStartup)
+    Q_PROPERTY(bool fromGuest MEMBER mFromGuest)
     Q_PROPERTY(bool restoring READ restoring NOTIFY openingChanged)
 
 public:
@@ -34,8 +31,8 @@ public:
     bool authenticating() const;
     QString message() const;
     bool restoring() const;
-    Q_INVOKABLE void enterGuest();
-    Q_INVOKABLE void submitRemoteSignIn(bool registering, const QString& email, const QString& password,
+    Q_INVOKABLE void signInAsGuest();
+    Q_INVOKABLE void submitSignIn(bool registering, const QString& email, const QString& password,
                                        const QString& displayName);
     Q_INVOKABLE void clearMessage();
 
@@ -50,16 +47,16 @@ protected:
     bool event(QEvent* event) override;
 
 private:
-    void onUserDataOpenFinished(commonHead::viewModels::UserDataOpenResult result);
-    void onRemoteSignInFinished(commonHead::viewModels::RemoteSignInResult result);
+    void showSignInError(commonHead::viewModels::AccountSignInError error);
+    void finishSignIn(commonHead::viewModels::AccountSignInKind kind,
+                      const commonHead::viewModels::AccountSignInResult& result);
+    QString signInErrorMessage(commonHead::viewModels::AccountSignInError error) const;
     void setMessage(const QString& message);
-    void finishOpening();
 
     std::shared_ptr<commonHead::viewModels::IAccountViewModel> mAccountViewModel;
     std::shared_ptr<UIViewModelSignalBridge::AccountViewModelEmitter> mAccountViewModelEmitter;
-    enum class PendingOperation { None, Restore, EnterGuest, SignIn };
-    PendingOperation mPendingOperation = PendingOperation::None;
+    std::optional<commonHead::viewModels::AccountSignInKind> mPendingSignIn;
     QString mMessage;
     bool mRestoreAtStartup = false;
-    bool mOpenMainWindowOnSuccess = true;
+    bool mFromGuest = false;
 };

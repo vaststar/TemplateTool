@@ -4,14 +4,12 @@
 
 namespace ucf::service {
 
-// Internal notifications from AccountManager to AccountService.
 class IAccountNotificationSink
 {
 public:
     virtual ~IAccountNotificationSink() = default;
-
-    virtual void onUserSessionOpened(const UserSession& session) = 0;
-    virtual void onUserSessionClosed(const UserSession& session) = 0;
+    virtual void onAccountSessionChanged(const std::optional<AccountSession>& previous,
+                                         const std::optional<AccountSession>& current, AccountSessionChange change) = 0;
 };
 
 } // namespace ucf::service

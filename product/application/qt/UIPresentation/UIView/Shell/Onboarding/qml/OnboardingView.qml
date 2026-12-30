@@ -10,6 +10,7 @@ UTDialog {
 
     property OnboardingController controller: OnboardingController {
         restoreAtStartup: root.restoreAtStartup
+        fromGuest: root.fromGuest
     }
     enum Form { Menu, SignIn, Register }
     property bool restoreAtStartup: false
@@ -79,7 +80,7 @@ UTDialog {
                 text: qsTr("Continue without signing in")
                 visible: !root.fromGuest
                 focus: visible
-                onClicked: root.controller.enterGuest()
+                onClicked: root.controller.signInAsGuest()
             }
 
             UTButton {
@@ -91,14 +92,14 @@ UTDialog {
             }
 
             UTButton {
-                objectName: "showRemoteSignInButton"
+                objectName: "showSignInButton"
                 Layout.fillWidth: true
                 text: qsTr("Sign in")
                 onClicked: root.showForm(OnboardingView.SignIn)
             }
 
             UTButton {
-                objectName: "showRemoteRegisterButton"
+                objectName: "showRegisterButton"
                 Layout.fillWidth: true
                 text: qsTr("Register")
                 onClicked: root.showForm(OnboardingView.Register)
@@ -112,7 +113,7 @@ UTDialog {
 
             UTTextField {
                 id: emailField
-                objectName: "remoteEmailField"
+                objectName: "accountEmailField"
                 Layout.fillWidth: true
                 placeholderText: qsTr("Email")
                 Accessible.name: placeholderText
@@ -122,7 +123,7 @@ UTDialog {
 
             UTTextField {
                 id: passwordField
-                objectName: "remotePasswordField"
+                objectName: "accountPasswordField"
                 Layout.fillWidth: true
                 placeholderText: qsTr("Password")
                 Accessible.name: placeholderText
@@ -144,7 +145,7 @@ UTDialog {
                 spacing: 8
 
                 UTButton {
-                    objectName: "remoteFormBackButton"
+                    objectName: "accountFormBackButton"
                     text: qsTr("Back")
                     appearance: UTButton.Secondary
                     onClicked: root.showForm(OnboardingView.Menu)
@@ -152,13 +153,13 @@ UTDialog {
 
                 UTButton {
                     id: submitButton
-                    objectName: "submitRemoteAccountButton"
+                    objectName: "submitAccountButton"
                     text: root.registering ? qsTr("Register") : qsTr("Sign in")
                     enabled: emailField.text.trim().length > 0 && passwordField.text.length > 0
 
                     function submit() {
                         if (enabled) {
-                            root.controller.submitRemoteSignIn(root.registering, emailField.text, passwordField.text,
+                            root.controller.submitSignIn(root.registering, emailField.text, passwordField.text,
                                                                  displayNameField.text)
                             passwordField.clear()
                         }

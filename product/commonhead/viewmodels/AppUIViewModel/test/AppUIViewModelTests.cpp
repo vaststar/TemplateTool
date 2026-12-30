@@ -34,8 +34,10 @@
 namespace {
 
 using namespace ucf::service;
-using ucf::service::test::openAndWait;
-using VMOpenResult = commonHead::viewModels::UserDataOpenResult;
+using VMOpenResult = commonHead::viewModels::AccountSignInResult;
+using VMOpenKind = commonHead::viewModels::AccountSignInKind;
+using VMOpenStatus = commonHead::viewModels::AccountSignInStatus;
+using VMOpenError = commonHead::viewModels::AccountSignInError;
 
 class RecordingAppUIViewModelCallback final
     : public commonHead::viewModels::IAppUIViewModelCallback
@@ -83,6 +85,7 @@ struct AppRuntime
 class StartupObserver final
     : public commonHead::viewModels::IAppUIViewModelCallback
     , public IAccountServiceCallback
+    , public commonHead::viewModels::IAccountViewModelCallback
 {
 public:
     enum class Step { ConfigReady, SessionReady, OpenFinished };
@@ -103,7 +106,7 @@ public:
         std::vector<VMOpenResult> results;
         std::optional<ConfigState> config;
         std::optional<std::string> configFailure;
-        std::optional<UserSession> readySession;
+        std::optional<AccountSession> readySession;
         bool sessionDatabaseReady = false;
     };
 
@@ -139,16 +142,20 @@ public:
         mChanged.notify_all();
     }
 
-    void onUserSessionOpened(const UserSession& session) override
+    void onAccountSessionChanged(const std::optional<AccountSession>&, const std::optional<AccountSession>& current, ucf::service::AccountSessionChange) override
     {
-        const auto databaseReady = mRuntime.warehouse->isDatabaseReady(session.dbId);
+        if (!current)
+        {
+            return;
+        }
+        const auto databaseReady = mRuntime.warehouse->isDatabaseReady(current->dbId);
         std::scoped_lock lock(mMutex);
         mObservation.steps.push_back(Step::SessionReady);
-        mObservation.readySession = session;
+        mObservation.readySession = current;
         mObservation.sessionDatabaseReady = databaseReady;
     }
 
-    void finishRestore(VMOpenResult result)
+    void onSignInFinished(VMOpenKind, const VMOpenResult& result) override
     {
         {
             std::scoped_lock lock(mMutex);
@@ -194,15 +201,17 @@ class BusyAccountService final
 {
 public:
     std::string getServiceName() const override { return "BusyAccountService"; }
-    void restoreLastSession(ucf::service::UserDataOpenCompletion complete) override
+    void readLastAccountId(AccountCompletion<std::optional<AccountId>> complete) override { complete(AccountError::Busy); }
+    void signIn(SignInInput, SignInCompletion complete) override { complete(AccountError::Failed); }
+    void registerAccount(Registration, AccountCompletion<Account> complete) override { complete(AccountError::Failed); }
+    void signInAsGuest(SignInCompletion complete) override { complete(AccountError::Busy); }
+    void signOut(AccountCompletion<std::monostate> complete) override { complete(AccountError::NoSession); }
+    std::optional<AccountAccessToken> accessToken(const AccountId&, const SessionId&) const override
     {
-        complete(ucf::service::UserDataOpenResult::Busy);
+        return std::nullopt;
     }
-    void signIn(std::string, std::string, ucf::service::RemoteSignInCompletion) override {}
-    void registerAndSignIn(std::string, std::string, std::string, ucf::service::RemoteSignInCompletion) override {}
-    void enterGuest(ucf::service::UserDataOpenCompletion complete) override { restoreLastSession(std::move(complete)); }
-    UserSessionCloseResult closeUserSession() override { return UserSessionCloseResult::NoSession; }
-    std::optional<UserSession> currentSession() const override { return std::nullopt; }
+
+    std::optional<AccountSession> currentSession() const override { return std::nullopt; }
 
 private:
     void initService() override {}
@@ -276,13 +285,13 @@ TEST_CASE("AccountViewModel restores a session when requested after shared confi
     CAPTURE(static_cast<int>(scenario));
     const test::TemporaryDirectory storage;
     const test::ScopedStorageRoot storageRoot{storage.path};
-    std::optional<UserSession> originalSession;
+    std::optional<AccountSession> originalSession;
     std::filesystem::path userDbPath;
     {
         const AppRuntime first;
         first.clientInfo->initializeAppClient();
         REQUIRE(first.warehouse->isDatabaseReady(kSharedDatabaseId));
-        REQUIRE(openAndWait(*first.account) == UserDataOpenResult::Opened);
+        REQUIRE(std::holds_alternative<AccountSession>(ucf::service::test::openGuest(*first.account)));
         originalSession = first.account->currentSession();
         REQUIRE(originalSession);
         REQUIRE(first.warehouse->insertIntoDatabase(kSharedDatabaseId, SettingsTable::TableName,
@@ -294,10 +303,10 @@ TEST_CASE("AccountViewModel restores a session when requested after shared confi
             const auto dbId = first.clientInfo->getSharedDatabaseId();
             REQUIRE(dbId);
             REQUIRE(first.warehouse->updateInDatabase(*dbId, Table::TableName,
-                {Table::LastDataIdField}, {model::DatabaseDataValue{}}, {{Table::SlotField, 1, model::DBOperatorType::Equal}}) == 1);
+                {Table::LastAccountIdField}, {model::DatabaseDataValue{}}, {{Table::SlotField, 1, model::DBOperatorType::Equal}}) == 1);
         }
         userDbPath = ucf::utilities::FilePathUtils::pathFromUtf8(first.clientInfo->getAppDataStoragePath())
-            / "users" / originalSession->userDataId / "data.db";
+            / "users" / originalSession->account.id / "data.db";
         REQUIRE(std::filesystem::is_regular_file(userDbPath));
     }
 
@@ -333,8 +342,9 @@ TEST_CASE("AccountViewModel restores a session when requested after shared confi
     CHECK_FALSE(configured.config->sessionPresent);
     CHECK_FALSE(configured.config->userDatabaseReady);
 
+    accountViewModel->registerCallback(observer);
     accountViewModel->initViewModel();
-    accountViewModel->restoreLastSession([observer](VMOpenResult result) { observer->finishRestore(result); });
+    accountViewModel->signInLastAccount();
     REQUIRE(observer->waitForCompletion());
     const auto observed = observer->observe();
 
@@ -350,22 +360,29 @@ TEST_CASE("AccountViewModel restores a session when requested after shared confi
     const auto restored = restarted.account->currentSession();
     if (signedIn)
     {
-        CHECK(observed.results == std::vector{VMOpenResult::Opened});
+        REQUIRE(observed.results.size() == 1);
+        CHECK(observed.results.front().status == VMOpenStatus::SignedIn);
         REQUIRE(restored);
         REQUIRE(observed.readySession);
-        CHECK(observed.readySession->sessionId == restored->sessionId);
+        CHECK(observed.readySession->id == restored->id);
         CHECK(observed.readySession->dbId == restored->dbId);
         CHECK(observed.sessionDatabaseReady);
-        CHECK(restored->userDataId == originalSession->userDataId);
+        CHECK(restored->account.id == originalSession->account.id);
         CHECK(restored->dbId == originalSession->dbId);
-        CHECK(restored->sessionId != originalSession->sessionId);
+        CHECK(restored->id != originalSession->id);
         CHECK(restarted.warehouse->isDatabaseReady(restored->dbId));
     }
     else
     {
-        const auto expectedResult = scenario == StartupScenario::NotRemembered
-            ? VMOpenResult::NothingToRestore : VMOpenResult::Failed;
-        CHECK(observed.results == std::vector{expectedResult});
+        REQUIRE(observed.results.size() == 1);
+        if (scenario == StartupScenario::NotRemembered)
+        {
+            CHECK(observed.results.front().status == VMOpenStatus::NoSavedAccount);
+        }
+        else
+        {
+            CHECK(observed.results.front().error == VMOpenError::LocalDataUnavailable);
+        }
         CHECK_FALSE(restored);
         CHECK_FALSE(restarted.warehouse->isDatabaseReady(originalSession->dbId));
     }
@@ -395,13 +412,15 @@ TEST_CASE("App configuration is ready before an explicit restore fails without A
     const auto dataRoot = ucf::utilities::FilePathUtils::pathFromUtf8(runtime.clientInfo->getAppDataStoragePath());
     CHECK_FALSE(std::filesystem::exists(dataRoot / "shared_database.db"));
 
+    accountViewModel->registerCallback(observer);
     accountViewModel->initViewModel();
-    accountViewModel->restoreLastSession([observer](VMOpenResult result) { observer->finishRestore(result); });
+    accountViewModel->signInLastAccount();
     REQUIRE(observer->waitForCompletion());
     const auto observed = observer->observe();
     const std::vector<Step> expected{Step::ConfigReady, Step::OpenFinished};
     CHECK(observed.steps == expected);
-    CHECK(observed.results == std::vector{VMOpenResult::Failed});
+    REQUIRE(observed.results.size() == 1);
+    CHECK(observed.results.front().error == VMOpenError::Failed);
 }
 
 TEST_CASE("An explicit restore after app configuration can report Busy",
@@ -422,13 +441,15 @@ TEST_CASE("An explicit restore after app configuration can report Busy",
     REQUIRE(observer->waitForConfiguration());
     REQUIRE(observer->observe().steps == std::vector{Step::ConfigReady});
 
+    accountViewModel->registerCallback(observer);
     accountViewModel->initViewModel();
-    accountViewModel->restoreLastSession([observer](VMOpenResult result) { observer->finishRestore(result); });
+    accountViewModel->signInLastAccount();
     REQUIRE(observer->waitForCompletion());
     const auto observed = observer->observe();
     INFO(observed.configFailure.value_or(""));
     REQUIRE_FALSE(observed.configFailure);
     const std::vector<Step> expected{Step::ConfigReady, Step::OpenFinished};
     CHECK(observed.steps == expected);
-    CHECK(observed.results == std::vector{VMOpenResult::Busy});
+    REQUIRE(observed.results.size() == 1);
+    CHECK(observed.results.front().error == VMOpenError::Busy);
 }

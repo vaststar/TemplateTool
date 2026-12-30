@@ -19,16 +19,12 @@ MainWindowTitleBarController::~MainWindowTitleBarController()
 
 void MainWindowTitleBarController::init()
 {
-    if (const auto factory = getViewModelFactory())
-    {
-        mAccountViewModel = factory->createAccountViewModelInstance();
-    }
+    const auto factory = getViewModelFactory();
+    mAccountViewModel = factory ? factory->createAccountViewModelInstance() : nullptr;
     if (mAccountViewModel)
     {
-        using UIViewModelSignalBridge::AccountViewModelEmitter;
-        mAccountViewModelEmitter = std::shared_ptr<AccountViewModelEmitter>(
-            new AccountViewModelEmitter, [](AccountViewModelEmitter* emitter) { emitter->deleteLater(); });
-        connect(mAccountViewModelEmitter.get(), &AccountViewModelEmitter::signals_onUserSessionChanged,
+        mAccountViewModelEmitter = UIViewModelSignalBridge::AccountViewModelEmitter::create();
+        connect(mAccountViewModelEmitter.get(), &UIViewModelSignalBridge::AccountViewModelEmitter::accountSessionChanged,
                 this, &MainWindowTitleBarController::refreshAccount, Qt::QueuedConnection);
         mAccountViewModel->registerCallback(mAccountViewModelEmitter);
         mAccountViewModel->initViewModel();
@@ -40,15 +36,14 @@ void MainWindowTitleBarController::init()
 void MainWindowTitleBarController::refreshAccount()
 {
     const auto account = mAccountViewModel->currentAccount();
-    mGuestSession = account && account->isGuest;
-    mOfflineSession = account && account->isOffline;
+    mGuestSession = account && account->guest;
     mAccountName.clear();
-    if (account && !account->isGuest)
+    if (account && !mGuestSession)
     {
         mAccountName = QString::fromStdString(account->displayName).trimmed();
         if (mAccountName.isEmpty())
         {
-            mAccountName = QString::fromStdString(account->userId);
+            mAccountName = QString::fromStdString(account->accountId);
         }
     }
     emit accountChanged();
@@ -57,11 +52,6 @@ void MainWindowTitleBarController::refreshAccount()
 bool MainWindowTitleBarController::isGuestSession() const
 {
     return mGuestSession;
-}
-
-bool MainWindowTitleBarController::isOfflineSession() const
-{
-    return mOfflineSession;
 }
 
 QString MainWindowTitleBarController::accountName() const

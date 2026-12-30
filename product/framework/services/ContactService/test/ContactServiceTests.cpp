@@ -25,13 +25,11 @@
 #include <ucf/services/DataWarehouseService/IDataWarehouseService.h>
 #include <ucf/utilities/NotificationHelper/NotificationHelper.h>
 
-#include "AccountTestUserData.h"
+#include "AccountTestSessions.h"
 #include "AccountTestStorage.h"
 
 namespace {
 
-using ucf::service::test::openAndWait;
-using ucf::service::test::openSeededGuest;
 
 class TestPersonContact final : public ucf::service::model::IPersonContact
 {
@@ -116,32 +114,38 @@ class TestAccountSessions final
 public:
     void publishSession(const std::string& dataId)
     {
-        mSession = ucf::service::UserSession{dataId, std::to_string(++mSessionCount), "user:" + dataId};
-        fireNotification(&ucf::service::IAccountServiceCallback::onUserSessionOpened, *mSession);
+        mSession = ucf::service::AccountSession{{dataId, ucf::service::AccountKind::Registered, {}}, std::to_string(++mSessionCount), "user:" + dataId};
+        fireNotification(&ucf::service::IAccountServiceCallback::onAccountSessionChanged, std::optional<ucf::service::AccountSession>{}, mSession, ucf::service::AccountSessionChange::SignedIn);
     }
 
     std::string getServiceName() const override { return "TestAccountSessions"; }
-    void restoreLastSession(ucf::service::UserDataOpenCompletion) override {}
-    void signIn(std::string, std::string, ucf::service::RemoteSignInCompletion) override {}
-    void registerAndSignIn(std::string, std::string, std::string, ucf::service::RemoteSignInCompletion) override {}
-    void enterGuest(ucf::service::UserDataOpenCompletion) override {}
-    std::optional<ucf::service::UserSession> currentSession() const override { return mSession; }
+    void readLastAccountId(ucf::service::AccountCompletion<std::optional<ucf::service::AccountId>> done) override { done(std::optional<ucf::service::AccountId>{}); }
+    void signIn(ucf::service::SignInInput, ucf::service::SignInCompletion done) override { done(ucf::service::AccountError::Failed); }
+    void signInAsGuest(ucf::service::SignInCompletion done) override { done(ucf::service::AccountError::Failed); }
+    void registerAccount(ucf::service::Registration, ucf::service::AccountCompletion<ucf::service::Account> done) override { done(ucf::service::AccountError::Failed); }
+    std::optional<ucf::service::AccountAccessToken> accessToken(const ucf::service::AccountId&, const ucf::service::SessionId&) const override
+    {
+        return std::nullopt;
+    }
 
-    ucf::service::UserSessionCloseResult closeUserSession() override
+    std::optional<ucf::service::AccountSession> currentSession() const override { return mSession; }
+
+    void signOut(ucf::service::AccountCompletion<std::monostate> done) override
     {
         if (const auto ended = std::exchange(mSession, std::nullopt))
         {
-            fireNotification(&ucf::service::IAccountServiceCallback::onUserSessionClosed, *ended);
-            return ucf::service::UserSessionCloseResult::Closed;
+            fireNotification(&ucf::service::IAccountServiceCallback::onAccountSessionChanged, ended, mSession, ucf::service::AccountSessionChange::SignedOut);
+            done(std::monostate{});
+            return;
         }
-        return ucf::service::UserSessionCloseResult::NoSession;
+        done(ucf::service::AccountError::NoSession);
     }
 
 private:
     void initService() override {}
     void deinitService() override {}
 
-    std::optional<ucf::service::UserSession> mSession;
+    std::optional<ucf::service::AccountSession> mSession;
     int mSessionCount = 0;
 };
 
@@ -152,8 +156,8 @@ struct ContactRuntime
         ucf::service::impl::createDataWarehouseService(core);
     const std::shared_ptr<ucf::service::IClientInfoService> clientInfo =
         ucf::service::impl::createClientInfoService(core);
-    const std::shared_ptr<ucf::service::IAccountService> account =
-        ucf::service::impl::createAccountService(core);
+    const std::shared_ptr<ucf::service::test::AccountTestSessions> account =
+        std::make_shared<ucf::service::test::AccountTestSessions>(*warehouse, *clientInfo);
     const std::shared_ptr<ucf::service::IContactService> contacts =
         ucf::service::impl::createContactService(core);
     const std::shared_ptr<ucf::service::fakes::FakeNetworkService> network =
@@ -341,9 +345,9 @@ TEST_CASE("ContactService keeps SQLite contacts separate across account sessions
     CHECK(callback->addedCount == 0);
     CHECK(callback->directoryEvents.empty());
 
-    REQUIRE(openAndWait(*runtime.account) == UserDataOpenResult::Opened);
+    REQUIRE(std::holds_alternative<AccountSession>(ucf::service::test::openGuest(*runtime.account)));
     REQUIRE(runtime.account->currentSession());
-    const auto userA = runtime.account->currentSession()->userDataId;
+    const auto userA = runtime.account->currentSession()->account.id;
     const std::string userB = userA != "00000000-0000-4000-8000-000000000001"
         ? "00000000-0000-4000-8000-000000000001" : "00000000-0000-4000-8000-000000000002";
     REQUIRE(runtime.contacts->isContactDirectoryReady());
@@ -352,7 +356,7 @@ TEST_CASE("ContactService keeps SQLite contacts separate across account sessions
     REQUIRE(sessionA);
     checkStoredName(sessionA->dbId, "A contact");
 
-    REQUIRE(runtime.account->closeUserSession() == UserSessionCloseResult::Closed);
+    REQUIRE(std::holds_alternative<std::monostate>(ucf::service::test::signOutAndWait(*runtime.account)));
     CHECK_FALSE(runtime.account->currentSession());
     CHECK_FALSE(runtime.contacts->isContactDirectoryReady());
     CHECK(runtime.contacts->getPersonContactList().empty());
@@ -360,7 +364,7 @@ TEST_CASE("ContactService keeps SQLite contacts separate across account sessions
     CHECK_FALSE(runtime.contacts->getPersonContact(contactId));
     CHECK(callback->addedCount == 1);
 
-    REQUIRE(openSeededGuest(*runtime.account, *runtime.warehouse, *runtime.clientInfo, userB) == UserDataOpenResult::Opened);
+    runtime.account->open(userB);
     REQUIRE(runtime.contacts->isContactDirectoryReady());
     CHECK(runtime.contacts->getPersonContactList().empty());
     add("B contact");
@@ -373,13 +377,13 @@ TEST_CASE("ContactService keeps SQLite contacts separate across account sessions
     checkStoredName(sessionB->dbId, "B contact");
     CHECK(callback->addedCount == 2);
 
-    REQUIRE(runtime.account->closeUserSession() == UserSessionCloseResult::Closed);
+    REQUIRE(std::holds_alternative<std::monostate>(ucf::service::test::signOutAndWait(*runtime.account)));
     CHECK(runtime.contacts->getPersonContactList().empty());
-    REQUIRE(openSeededGuest(*runtime.account, *runtime.warehouse, *runtime.clientInfo, userA) == UserDataOpenResult::Opened);
+    runtime.account->open(userA);
     REQUIRE(runtime.contacts->isContactDirectoryReady());
     const auto restoredA = runtime.account->currentSession();
     REQUIRE(restoredA);
-    CHECK(restoredA->sessionId != sessionA->sessionId);
+    CHECK(restoredA->id != sessionA->id);
     CHECK(restoredA->dbId == sessionA->dbId);
     const auto contactA = runtime.contacts->getPersonContact(contactId);
     REQUIRE(contactA);
@@ -434,7 +438,7 @@ TEST_CASE("ContactService ignores a delayed read after the same profile signs in
     CHECK(pendingPersonReads.empty());
     contacts->initComponent();
     REQUIRE(pendingPersonReads.size() == 1);
-    REQUIRE(account->closeUserSession() == UserSessionCloseResult::Closed);
+    REQUIRE(std::holds_alternative<std::monostate>(ucf::service::test::signOutAndWait(*account)));
     account->publishSession("profile-a");
     REQUIRE(pendingPersonReads.size() == 2);
 
@@ -459,7 +463,7 @@ TEST_CASE("ContactService ignores a delayed read after the same profile signs in
     CHECK(callback->readyCount == 1);
 
     const auto readsBeforeWarmLogin = readCount;
-    REQUIRE(account->closeUserSession() == UserSessionCloseResult::Closed);
+    REQUIRE(std::holds_alternative<std::monostate>(ucf::service::test::signOutAndWait(*account)));
     CHECK(contacts->getPersonContactList().empty());
     CHECK_FALSE(contacts->isContactDirectoryReady());
     account->publishSession("profile-a");
@@ -475,7 +479,7 @@ TEST_CASE("ContactService ignores a delayed read after the same profile signs in
     REQUIRE(callback->failures.size() == 1);
     CHECK(callback->failures.front().error == ContactWriteError::DatabaseWriteFailed);
 
-    REQUIRE(account->closeUserSession() == UserSessionCloseResult::Closed);
+    REQUIRE(std::holds_alternative<std::monostate>(ucf::service::test::signOutAndWait(*account)));
     account->publishSession("profile-a");
     REQUIRE(pendingPersonReads.size() == 3);
     CHECK_FALSE(contacts->isContactDirectoryReady());
@@ -504,8 +508,8 @@ TEST_CASE("ContactService ignores a delayed read after the same profile signs in
 
     const auto observer = std::dynamic_pointer_cast<IAccountServiceCallback>(contacts);
     REQUIRE(observer);
-    observer->onUserSessionOpened(*account->currentSession());
-    observer->onUserSessionClosed(*previousSession);
+    observer->onAccountSessionChanged(std::nullopt, account->currentSession(), ucf::service::AccountSessionChange::SignedIn);
+    observer->onAccountSessionChanged(previousSession, std::nullopt, ucf::service::AccountSessionChange::SignedOut);
     CHECK(callback->directoryEvents.size() == eventCount + 4);
     CHECK(contacts->getPersonContact("current-contact"));
     CHECK_FALSE(contacts->getPersonContact("other-profile"));

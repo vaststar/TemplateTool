@@ -127,7 +127,20 @@ void FeatureSettingsService::onCoreFrameworkExit()
     SERVICE_LOG_DEBUG("CoreFramework exit notification received");
 }
 
-void FeatureSettingsService::onUserSessionOpened(const UserSession& session)
+void FeatureSettingsService::onAccountSessionChanged(const std::optional<AccountSession>& previous,
+                                      const std::optional<AccountSession>& current, AccountSessionChange)
+{
+    if (previous)
+    {
+        onUserSessionClosed(*previous);
+    }
+    if (current)
+    {
+        onUserSessionOpened(*current);
+    }
+}
+
+void FeatureSettingsService::onUserSessionOpened(const AccountSession& session)
 {
     mDataPrivate->getFeatureSettingsManager().onUserSessionOpened(session, [weakSelf = weak_from_this()] {
         if (const auto self = weakSelf.lock())
@@ -137,7 +150,7 @@ void FeatureSettingsService::onUserSessionOpened(const UserSession& session)
     });
 }
 
-void FeatureSettingsService::onUserSessionClosed(const UserSession& session)
+void FeatureSettingsService::onUserSessionClosed(const AccountSession& session)
 {
     mDataPrivate->getFeatureSettingsManager().onUserSessionClosed(session);
 }

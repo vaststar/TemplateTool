@@ -62,16 +62,16 @@ public:
 
     // ===== Lifecycle =====
     void clearSession();
-    bool startSession(const UserSession& session);
-    bool endSession(const UserSession& session);
-    bool endPreviousSession(const UserSession& nextSession);
+    bool startSession(const AccountSession& session);
+    bool endSession(const AccountSession& session);
+    bool endPreviousSession(const AccountSession& nextSession);
     void loadContactDirectory();
     bool isContactDirectoryReady() const;
 
 private:
     void releaseSessionLocked();
-    bool matchesSessionLocked(const UserSession& session) const;
-    bool isCurrentSession(const UserSession& session) const;
+    bool matchesSessionLocked(const AccountSession& session) const;
+    bool isCurrentSession(const AccountSession& session) const;
 
     template <typename Entries, typename Method, typename Event>
     Entries writeContacts(const Entries& entries, Method method, Event event);
@@ -82,7 +82,7 @@ private:
 
     // Keeps writes and session changes serialized, including the database call.
     mutable std::mutex mMutex;
-    std::optional<UserSession> mSession;
+    std::optional<AccountSession> mSession;
 };
 
 } // namespace ucf::service

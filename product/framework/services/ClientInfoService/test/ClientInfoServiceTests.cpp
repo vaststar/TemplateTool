@@ -260,15 +260,15 @@ TEST_CASE("Client and account storage prepare separate databases", "[ClientInfoS
     const AccountDBAccess accounts(runtime.core);
     const std::string userA = "00000000-0000-4000-8000-00000000000a";
     const std::string userB = "00000000-0000-4000-8000-00000000000b";
-    const auto dbA = accounts.openUserDataDatabase(userA, true);
-    const auto dbB = accounts.openUserDataDatabase(userB, true);
+    const auto dbA = accounts.openAccountDatabase(userA, true);
+    const auto dbB = accounts.openAccountDatabase(userB, true);
 
     REQUIRE(dbA);
     REQUIRE(dbB);
     CHECK(*dbA == "data:" + userA);
     CHECK(*dbB == "data:" + userB);
-    CHECK_FALSE(accounts.openUserDataDatabase("../invalid", true));
-    CHECK_FALSE(accounts.openUserDataDatabase("00000000-0000-4000-8000-00000000000A", true));
+    CHECK_FALSE(accounts.openAccountDatabase("../invalid", true));
+    CHECK_FALSE(accounts.openAccountDatabase("00000000-0000-4000-8000-00000000000A", true));
     CHECK(std::filesystem::is_regular_file(dataRoot / "shared" / "shared_database.db"));
     CHECK(std::filesystem::is_regular_file(dataRoot / "users" / userA / "data.db"));
     CHECK(std::filesystem::is_regular_file(dataRoot / "users" / userB / "data.db"));
@@ -276,7 +276,8 @@ TEST_CASE("Client and account storage prepare separate databases", "[ClientInfoS
     CHECK(warehouse->count(*sharedId, SettingsTable::TableName, {}) == 0);
     CHECK(warehouse->count(*sharedId, UserContactTable::TableName, {}) == -1);
     CHECK(warehouse->count(*sharedId, db::schema::AccountStartupTable::TableName, {}) == 0);
-    CHECK(warehouse->count(*sharedId, db::schema::RemoteAccountTable::TableName, {}) == 0);
+    CHECK(warehouse->count(*sharedId, db::schema::AccountTable::TableName, {}) == -1);
+    CHECK(warehouse->count(*dbA, db::schema::AccountTable::TableName, {}) == 0);
     CHECK(warehouse->count(*dbA, SettingsTable::TableName, {}) == -1);
     CHECK(warehouse->count(*dbB, UserContactTable::TableName, {}) == 0);
 
@@ -299,9 +300,9 @@ TEST_CASE("Client and account storage prepare separate databases", "[ClientInfoS
     REQUIRE(write(*dbB, "Contact B"));
     CHECK(read(*dbA) == "Contact A");
     CHECK(read(*dbB) == "Contact B");
-    REQUIRE(accounts.closeUserDataDatabase(*dbA) == DbCloseResult::Closed);
+    REQUIRE(accounts.closeAccountDatabase(*dbA) == DbCloseResult::Closed);
     CHECK(warehouse->isDatabaseReady(*sharedId));
     CHECK(read(*dbB) == "Contact B");
-    REQUIRE(accounts.openUserDataDatabase(userA, false) == dbA);
+    REQUIRE(accounts.openAccountDatabase(userA, false) == dbA);
     CHECK(read(*dbA) == "Contact A");
 }

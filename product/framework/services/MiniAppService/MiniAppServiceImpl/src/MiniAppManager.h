@@ -45,8 +45,8 @@ public:
 
     void activate();
     void deactivate();
-    void onUserSessionOpened(const UserSession& session);
-    [[nodiscard]] bool onUserSessionClosed(const UserSession& session);
+    void onUserSessionOpened(const AccountSession& session);
+    [[nodiscard]] bool onUserSessionClosed(const AccountSession& session);
 
     [[nodiscard]] std::vector<model::MiniAppManifest> listInstalledApps() const;
     [[nodiscard]] std::optional<model::MiniAppManifest> getApp(const std::string& id) const;
@@ -76,15 +76,15 @@ public:
 private:
     [[nodiscard]] std::shared_ptr<IClientInfoService> lockClientInfoService() const;
     [[nodiscard]] std::string appDataRoot() const;
-    [[nodiscard]] std::optional<UserSession> accountSession() const;
-    [[nodiscard]] std::optional<UserSession> selectedSession() const;
+    [[nodiscard]] std::optional<AccountSession> accountSession() const;
+    [[nodiscard]] std::optional<AccountSession> selectedSession() const;
     [[nodiscard]] std::string accountAppDirectory(const std::string& id, MiniAppModel::DirectoryKind kind) const;
 
 private:
     const ucf::framework::ICoreFrameworkWPtr mCoreFrameworkWPtr;
     const std::unique_ptr<MiniAppModel> mMiniAppModel;
     mutable std::mutex mMutex;
-    std::optional<UserSession> mSession;
+    std::optional<AccountSession> mSession;
     bool mAccountCallbacksEnabled = false;
     std::atomic<bool> mReady{false};
 };

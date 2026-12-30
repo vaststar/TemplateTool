@@ -18,14 +18,12 @@
 #include <ucf/services/MiniAppService/IMiniAppService.h>
 #include <ucf/utilities/FilePathUtils/FilePathUtils.h>
 
-#include "AccountTestUserData.h"
+#include "AccountTestSessions.h"
 #include "AccountTestStorage.h"
 
 namespace {
 
 using namespace ucf::service;
-using ucf::service::test::openAndWait;
-using ucf::service::test::openSeededGuest;
 using ucf::utilities::FilePathUtils;
 namespace fs = std::filesystem;
 
@@ -34,7 +32,8 @@ struct MiniAppRuntime
     const std::shared_ptr<ucf::framework::ICoreFramework> core = ucf::framework::createCoreFramework();
     const std::shared_ptr<IDataWarehouseService> warehouse = impl::createDataWarehouseService(core);
     const std::shared_ptr<IClientInfoService> client = impl::createClientInfoService(core);
-    const std::shared_ptr<IAccountService> account = impl::createAccountService(core);
+    const std::shared_ptr<test::AccountTestSessions> account =
+        std::make_shared<test::AccountTestSessions>(*warehouse, *client);
     const std::shared_ptr<IMiniAppService> miniApps = impl::createMiniAppService(core);
 
     MiniAppRuntime()
@@ -106,9 +105,9 @@ TEST_CASE("MiniAppService shares packages and isolates persistent folders by use
 
     const auto observer = std::make_shared<MiniAppSessionObserver>(*runtime.miniApps);
     runtime.miniApps->registerCallback(observer);
-    REQUIRE(openAndWait(*runtime.account) == UserDataOpenResult::Opened);
+    REQUIRE(std::holds_alternative<AccountSession>(ucf::service::test::openGuest(*runtime.account)));
     REQUIRE(runtime.account->currentSession());
-    const auto accountA = runtime.account->currentSession()->userDataId;
+    const auto accountA = runtime.account->currentSession()->account.id;
     const std::string accountB = accountA != "00000000-0000-4000-8000-000000000001"
         ? "00000000-0000-4000-8000-000000000001" : "00000000-0000-4000-8000-000000000002";
     const auto a = runtime.miniApps->prepareLaunch(appId);
@@ -120,7 +119,7 @@ TEST_CASE("MiniAppService shares packages and isolates persistent folders by use
     CHECK(a->entry == "start.html");
     CHECK(a->packageDir == sharedPackage);
     CHECK(a->permissions == std::vector<std::string>{"system.getInfo"});
-    CHECK(a->sessionId == sessionA->sessionId);
+    CHECK(a->sessionId == sessionA->id);
     CHECK(a->hostAppVersion == runtime.client->getApplicationVersion().toString());
 #if defined(__APPLE__)
     CHECK(a->platform == "macos");
@@ -138,10 +137,10 @@ TEST_CASE("MiniAppService shares packages and isolates persistent folders by use
         == appCache / "users" / accountA / "mini_app" / appId);
     std::ofstream(aData / "marker") << "A";
 
-    REQUIRE(runtime.account->closeUserSession() == UserSessionCloseResult::Closed);
+    REQUIRE(std::holds_alternative<std::monostate>(ucf::service::test::signOutAndWait(*runtime.account)));
     CHECK(observer->endedSessions == std::vector{a->sessionId});
     CHECK_FALSE(runtime.miniApps->prepareLaunch(appId));
-    REQUIRE(openSeededGuest(*runtime.account, *runtime.warehouse, *runtime.client, accountB) == UserDataOpenResult::Opened);
+    runtime.account->open(accountB);
     const auto b = runtime.miniApps->prepareLaunch(appId);
     REQUIRE(b);
     const auto bData = FilePathUtils::pathFromUtf8(b->webViewDataFolder);
@@ -154,8 +153,8 @@ TEST_CASE("MiniAppService shares packages and isolates persistent folders by use
     CHECK(b->packageDir == a->packageDir);
     std::ofstream(bData / "marker") << "B";
 
-    REQUIRE(runtime.account->closeUserSession() == UserSessionCloseResult::Closed);
-    REQUIRE(openSeededGuest(*runtime.account, *runtime.warehouse, *runtime.client, accountA) == UserDataOpenResult::Opened);
+    REQUIRE(std::holds_alternative<std::monostate>(ucf::service::test::signOutAndWait(*runtime.account)));
+    runtime.account->open(accountA);
     const auto reopened = runtime.miniApps->prepareLaunch(appId);
     REQUIRE(reopened);
     CHECK(reopened->sessionId != a->sessionId);

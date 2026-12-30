@@ -10,41 +10,23 @@
 namespace commonHead::viewModels {
 namespace {
 
-RemoteSignInResult toViewResult(ucf::service::RemoteSignInResult result)
+AccountSignInError toViewError(ucf::service::AccountError error)
 {
-    using ServiceResult = ucf::service::RemoteSignInResult;
-    auto viewResult = RemoteSignInResult::Failed;
-    switch (result)
+    switch (error)
     {
-    case ServiceResult::SignedIn: viewResult = RemoteSignInResult::SignedIn; break;
-    case ServiceResult::Busy: viewResult = RemoteSignInResult::Busy; break;
-    case ServiceResult::InvalidInput: viewResult = RemoteSignInResult::InvalidInput; break;
-    case ServiceResult::InvalidCredentials: viewResult = RemoteSignInResult::InvalidCredentials; break;
-    case ServiceResult::EmailTaken: viewResult = RemoteSignInResult::EmailTaken; break;
-    case ServiceResult::AccountDisabled: viewResult = RemoteSignInResult::AccountDisabled; break;
-    case ServiceResult::RateLimited: viewResult = RemoteSignInResult::RateLimited; break;
-    case ServiceResult::ServerUnavailable: viewResult = RemoteSignInResult::ServerUnavailable; break;
-    case ServiceResult::LocalDataUnavailable: viewResult = RemoteSignInResult::LocalDataUnavailable; break;
-    case ServiceResult::RegisteredSignInRequired: viewResult = RemoteSignInResult::RegisteredSignInRequired; break;
-    case ServiceResult::AlreadySignedIn: viewResult = RemoteSignInResult::AlreadySignedIn; break;
-    case ServiceResult::Failed: break;
+    case ucf::service::AccountError::Busy: return AccountSignInError::Busy;
+    case ucf::service::AccountError::AlreadySignedIn: return AccountSignInError::AlreadySignedIn;
+    case ucf::service::AccountError::InvalidInput: return AccountSignInError::InvalidInput;
+    case ucf::service::AccountError::InvalidCredentials: return AccountSignInError::InvalidCredentials;
+    case ucf::service::AccountError::EmailTaken: return AccountSignInError::EmailTaken;
+    case ucf::service::AccountError::AccountDisabled: return AccountSignInError::AccountDisabled;
+    case ucf::service::AccountError::RateLimited: return AccountSignInError::RateLimited;
+    case ucf::service::AccountError::ServerUnavailable: return AccountSignInError::ServerUnavailable;
+    case ucf::service::AccountError::SignInRequired: return AccountSignInError::SignInRequired;
+    case ucf::service::AccountError::VerificationFailed: return AccountSignInError::VerificationFailed;
+    case ucf::service::AccountError::LocalDataUnavailable: return AccountSignInError::LocalDataUnavailable;
+    default: return AccountSignInError::Failed;
     }
-    return viewResult;
-}
-
-UserDataOpenResult toViewResult(ucf::service::UserDataOpenResult result)
-{
-    auto viewResult = UserDataOpenResult::Failed;
-    switch (result)
-    {
-    case ucf::service::UserDataOpenResult::Opened: viewResult = UserDataOpenResult::Opened; break;
-    case ucf::service::UserDataOpenResult::NothingToRestore: viewResult = UserDataOpenResult::NothingToRestore; break;
-    case ucf::service::UserDataOpenResult::SignInRequired: viewResult = UserDataOpenResult::SignInRequired; break;
-    case ucf::service::UserDataOpenResult::VerificationFailed: viewResult = UserDataOpenResult::VerificationFailed; break;
-    case ucf::service::UserDataOpenResult::Busy: viewResult = UserDataOpenResult::Busy; break;
-    case ucf::service::UserDataOpenResult::Failed: break;
-    }
-    return viewResult;
 }
 
 } // namespace
@@ -85,114 +67,181 @@ std::shared_ptr<ucf::service::IAccountService> AccountViewModel::lockService() c
 }
 
 
-void AccountViewModel::restoreLastSession(UserDataOpenCompletion complete)
-{
-    if (const auto service = lockService())
-    {
-        service->restoreLastSession([complete = std::move(complete)](auto result) {
-            if (complete) complete(toViewResult(result));
-        });
-    }
-    else if (complete)
-    {
-        complete(UserDataOpenResult::Failed);
-    }
-}
-
-void AccountViewModel::enterGuest(UserDataOpenCompletion complete)
-{
-    if (const auto service = lockService())
-    {
-        service->enterGuest([complete = std::move(complete)](auto result) {
-            if (complete) complete(toViewResult(result));
-        });
-    }
-    else if (complete)
-    {
-        complete(UserDataOpenResult::Failed);
-    }
-}
-
-void AccountViewModel::signIn(std::string email, std::string password, RemoteSignInCompletion complete)
-{
-    if (const auto service = lockService())
-    {
-        service->signIn(std::move(email), std::move(password), [complete = std::move(complete)](auto result) {
-            if (complete) complete(toViewResult(result));
-        });
-    }
-    else if (complete)
-    {
-        complete(RemoteSignInResult::ServerUnavailable);
-    }
-}
-
-void AccountViewModel::registerAndSignIn(std::string email, std::string password, std::string displayName,
-                                         RemoteSignInCompletion complete)
-{
-    if (const auto service = lockService())
-    {
-        service->registerAndSignIn(std::move(email), std::move(password), std::move(displayName),
-            [complete = std::move(complete)](auto result) {
-                if (complete) complete(toViewResult(result));
-            });
-    }
-    else if (complete)
-    {
-        complete(RemoteSignInResult::ServerUnavailable);
-    }
-}
-
-UserSessionCloseResult AccountViewModel::closeUserSession()
-{
-    if (const auto service = lockService())
-    {
-        switch (service->closeUserSession())
-        {
-        case ucf::service::UserSessionCloseResult::Closed: return UserSessionCloseResult::Closed;
-        case ucf::service::UserSessionCloseResult::NoSession: return UserSessionCloseResult::NoSession;
-        case ucf::service::UserSessionCloseResult::Busy: return UserSessionCloseResult::Busy;
-        case ucf::service::UserSessionCloseResult::Failed: break;
-        }
-    }
-    return UserSessionCloseResult::Failed;
-}
-
-std::optional<std::string> AccountViewModel::currentUserDataId() const
-{
-    if (const auto service = lockService())
-    {
-        if (const auto session = service->currentSession())
-        {
-            return session->userDataId;
-        }
-    }
-    return std::nullopt;
-}
-
-std::optional<ActiveAccount> AccountViewModel::currentAccount() const
+void AccountViewModel::signInLastAccount()
 {
     const auto service = lockService();
-    const auto session = service ? service->currentSession() : std::nullopt;
-    if (!session)
+    if (!service)
+    {
+        finishSignIn(AccountSignInKind::Startup, {AccountSignInStatus::Failed, AccountSignInError::Failed});
+        return;
+    }
+
+    service->readLastAccountId([self = weak_from_this(), weakService = std::weak_ptr{service}](
+        ucf::service::AccountResult<std::optional<ucf::service::AccountId>> result) {
+        const auto viewModel = self.lock();
+        if (!viewModel)
+        {
+            return;
+        }
+        if (const auto* error = std::get_if<ucf::service::AccountError>(&result))
+        {
+            viewModel->finishSignIn(AccountSignInKind::Startup, {AccountSignInStatus::Failed, toViewError(*error)});
+            return;
+        }
+        const auto& accountId = std::get<std::optional<ucf::service::AccountId>>(result);
+        if (!accountId)
+        {
+            viewModel->finishSignIn(AccountSignInKind::Startup, {AccountSignInStatus::NoSavedAccount, std::nullopt});
+            return;
+        }
+        const auto accountService = weakService.lock();
+        if (!accountService)
+        {
+            viewModel->finishSignIn(AccountSignInKind::Startup, {AccountSignInStatus::Failed, AccountSignInError::Failed});
+            return;
+        }
+
+        viewModel->fireNotification(&IAccountViewModelCallback::onStartupSignInStarted);
+        auto complete = viewModel->signInCompletion(AccountSignInKind::Startup);
+        if (*accountId == ucf::service::GuestAccountId)
+        {
+            accountService->signInAsGuest(std::move(complete));
+        }
+        else
+        {
+            accountService->signIn(ucf::service::SavedSignIn{*accountId}, std::move(complete));
+        }
+    });
+}
+
+void AccountViewModel::signInAsGuest()
+{
+    if (const auto service = lockService())
+    {
+        service->signInAsGuest(signInCompletion(AccountSignInKind::Guest));
+    }
+    else
+    {
+        finishSignIn(AccountSignInKind::Guest, {AccountSignInStatus::Failed, AccountSignInError::Failed});
+    }
+}
+
+void AccountViewModel::signIn(std::string email, std::string password)
+{
+    if (const auto service = lockService())
+    {
+        service->signIn(ucf::service::PasswordSignIn{std::move(email), std::move(password)},
+                        signInCompletion(AccountSignInKind::Password));
+    }
+    else
+    {
+        finishSignIn(AccountSignInKind::Password, {AccountSignInStatus::Failed, AccountSignInError::Failed});
+    }
+}
+
+void AccountViewModel::registerAndSignIn(std::string email, std::string password, std::string displayName)
+{
+    const auto service = lockService();
+    if (!service)
+    {
+        finishSignIn(AccountSignInKind::Registration, {AccountSignInStatus::Failed, AccountSignInError::Failed});
+        return;
+    }
+    ucf::service::Registration registration{{std::move(email), std::move(password)}, std::move(displayName)};
+    auto credentials = registration.credentials;
+    service->registerAccount(std::move(registration),
+        [self = weak_from_this(), weakService = std::weak_ptr{service}, credentials = std::move(credentials)](
+            ucf::service::AccountResult<ucf::service::Account> result) mutable {
+            const auto viewModel = self.lock();
+            if (!viewModel)
+            {
+                return;
+            }
+            if (const auto* error = std::get_if<ucf::service::AccountError>(&result))
+            {
+                viewModel->finishSignIn(AccountSignInKind::Registration, {AccountSignInStatus::Failed, toViewError(*error)});
+            }
+            else if (const auto accountService = weakService.lock())
+            {
+                accountService->signIn(std::move(credentials), viewModel->signInCompletion(AccountSignInKind::Registration, true));
+            }
+            else
+            {
+                viewModel->finishSignIn(AccountSignInKind::Registration,
+                    {AccountSignInStatus::AccountCreated, AccountSignInError::Failed});
+            }
+        });
+}
+
+ucf::service::SignInCompletion AccountViewModel::signInCompletion(AccountSignInKind kind, bool created)
+{
+    return [self = weak_from_this(), kind, created](ucf::service::AccountResult<ucf::service::AccountSession> result) {
+        if (const auto viewModel = self.lock())
+        {
+            if (const auto* error = std::get_if<ucf::service::AccountError>(&result))
+            {
+                viewModel->finishSignIn(kind,
+                    {created ? AccountSignInStatus::AccountCreated : AccountSignInStatus::Failed, toViewError(*error)});
+            }
+            else
+            {
+                viewModel->finishSignIn(kind, {AccountSignInStatus::SignedIn, std::nullopt});
+            }
+        }
+    };
+}
+
+void AccountViewModel::finishSignIn(AccountSignInKind kind, const AccountSignInResult& result)
+{
+    fireNotification(&IAccountViewModelCallback::onSignInFinished, kind, result);
+}
+
+void AccountViewModel::signOut()
+{
+    if (const auto service = lockService())
+    {
+        service->signOut([self = weak_from_this()](ucf::service::AccountResult<std::monostate> result) {
+            if (const auto viewModel = self.lock())
+            {
+                const auto* error = std::get_if<ucf::service::AccountError>(&result);
+                const auto outcome = !error ? AccountSignOutResult::SignedOut
+                    : *error == ucf::service::AccountError::Busy ? AccountSignOutResult::Busy : AccountSignOutResult::Failed;
+                viewModel->fireNotification(&IAccountViewModelCallback::onSignOutFinished, outcome);
+            }
+        });
+    }
+    else
+    {
+        fireNotification(&IAccountViewModelCallback::onSignOutFinished, AccountSignOutResult::Failed);
+    }
+}
+
+std::optional<AccountSummary> AccountViewModel::currentAccount() const
+{
+    const auto service = lockService();
+    const auto current = service ? service->currentSession() : std::nullopt;
+    if (!current)
     {
         return std::nullopt;
     }
-    if (const auto& user = session->remoteAccount)
+    const bool guest = current->account.kind == ucf::service::AccountKind::Guest;
+    return AccountSummary{current->account.id, current->account.displayName, guest};
+}
+
+void AccountViewModel::onAccountSessionChanged(const std::optional<ucf::service::AccountSession>&,
+                                               const std::optional<ucf::service::AccountSession>&,
+                                               ucf::service::AccountSessionChange change)
+{
+    auto result = AccountSessionChange::SignedOut;
+    if (change == ucf::service::AccountSessionChange::SignedIn)
     {
-        return ActiveAccount{false, user->userId, user->displayName, !session->remoteOnline};
+        result = AccountSessionChange::SignedIn;
     }
-    return ActiveAccount{};
-}
-
-void AccountViewModel::onUserSessionOpened(const ucf::service::UserSession&)
-{
-    fireNotification(&IAccountViewModelCallback::onUserSessionChanged);
-}
-
-void AccountViewModel::onUserSessionClosed(const ucf::service::UserSession&)
-{
-    fireNotification(&IAccountViewModelCallback::onUserSessionChanged);
+    else if (change == ucf::service::AccountSessionChange::CredentialsRejected)
+    {
+        result = AccountSessionChange::SignInRequired;
+    }
+    fireNotification(&IAccountViewModelCallback::onAccountSessionChanged, result);
 }
 
 } // namespace commonHead::viewModels

@@ -7,8 +7,10 @@
 #include <UIViewModelSignalBridge/UIViewModelSignalBridgeExport.h>
 #include <commonhead/viewmodels/AccountViewModel/IAccountViewModel.h>
 
-Q_DECLARE_METATYPE(commonHead::viewModels::UserDataOpenResult)
-Q_DECLARE_METATYPE(commonHead::viewModels::RemoteSignInResult)
+Q_DECLARE_METATYPE(commonHead::viewModels::AccountSessionChange)
+Q_DECLARE_METATYPE(commonHead::viewModels::AccountSignInKind)
+Q_DECLARE_METATYPE(commonHead::viewModels::AccountSignInResult)
+Q_DECLARE_METATYPE(commonHead::viewModels::AccountSignOutResult)
 
 namespace UIViewModelSignalBridge {
 
@@ -27,15 +29,32 @@ public:
             new AccountViewModelEmitter, [](AccountViewModelEmitter* emitter) { emitter->deleteLater(); });
     }
 
-    void onUserSessionChanged() override
+    void onStartupSignInStarted() override
     {
-        emit signals_onUserSessionChanged();
+        emit startupSignInStarted();
+    }
+
+    void onSignInFinished(commonHead::viewModels::AccountSignInKind kind,
+                          const commonHead::viewModels::AccountSignInResult& result) override
+    {
+        emit signInFinished(kind, result);
+    }
+
+    void onSignOutFinished(commonHead::viewModels::AccountSignOutResult result) override
+    {
+        emit signOutFinished(result);
+    }
+
+    void onAccountSessionChanged(commonHead::viewModels::AccountSessionChange change) override
+    {
+        emit accountSessionChanged(change);
     }
 
 signals:
-    void signals_onUserSessionChanged();
-    void signals_onRemoteSignInFinished(commonHead::viewModels::RemoteSignInResult result);
-    void signals_onUserDataOpenFinished(commonHead::viewModels::UserDataOpenResult result);
+    void startupSignInStarted();
+    void signInFinished(commonHead::viewModels::AccountSignInKind kind, commonHead::viewModels::AccountSignInResult result);
+    void signOutFinished(commonHead::viewModels::AccountSignOutResult result);
+    void accountSessionChanged(commonHead::viewModels::AccountSessionChange change);
 };
 
 } // namespace UIViewModelSignalBridge

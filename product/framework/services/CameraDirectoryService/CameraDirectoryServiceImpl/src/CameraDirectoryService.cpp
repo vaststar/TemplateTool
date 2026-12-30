@@ -144,12 +144,25 @@ void CameraDirectoryService::onCoreFrameworkExit()
     SERVICE_LOG_DEBUG("CoreFramework exit notification received");
 }
 
-void CameraDirectoryService::onUserSessionOpened(const UserSession& session)
+void CameraDirectoryService::onAccountSessionChanged(const std::optional<AccountSession>& previous,
+                                      const std::optional<AccountSession>& current, AccountSessionChange)
+{
+    if (previous)
+    {
+        onUserSessionClosed(*previous);
+    }
+    if (current)
+    {
+        onUserSessionOpened(*current);
+    }
+}
+
+void CameraDirectoryService::onUserSessionOpened(const AccountSession& session)
 {
     mDataPrivate->getManager().onUserSessionOpened(session);
 }
 
-void CameraDirectoryService::onUserSessionClosed(const UserSession& session)
+void CameraDirectoryService::onUserSessionClosed(const AccountSession& session)
 {
     mDataPrivate->getManager().onUserSessionClosed(session);
 }

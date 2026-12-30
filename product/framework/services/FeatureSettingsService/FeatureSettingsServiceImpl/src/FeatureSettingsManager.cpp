@@ -10,9 +10,9 @@
 namespace ucf::service {
 namespace {
 
-bool sameSession(const UserSession& left, const UserSession& right)
+bool sameSession(const AccountSession& left, const AccountSession& right)
 {
-    return left.sessionId == right.sessionId && left.userDataId == right.userDataId && left.dbId == right.dbId;
+    return left.id == right.id && left.account.id == right.account.id && left.dbId == right.dbId;
 }
 
 } // namespace
@@ -29,14 +29,14 @@ model::ScreenshotFeatureSettings FeatureSettingsManager::getScreenshotSettings()
 {
     std::scoped_lock lock(mMutex);
     const auto session = selectedSettingsLocked();
-    return session ? mModel->getScreenshotSettings(session->userDataId) : model::ScreenshotFeatureSettings{};
+    return session ? mModel->getScreenshotSettings(session->account.id) : model::ScreenshotFeatureSettings{};
 }
 
 model::RecordingFeatureSettings FeatureSettingsManager::getRecordingSettings() const
 {
     std::scoped_lock lock(mMutex);
     const auto session = selectedSettingsLocked();
-    return session ? mModel->getRecordingSettings(session->userDataId) : model::RecordingFeatureSettings{};
+    return session ? mModel->getRecordingSettings(session->account.id) : model::RecordingFeatureSettings{};
 }
 
 bool FeatureSettingsManager::updateScreenshotSettings(const model::ScreenshotFeatureSettings& settings,
@@ -55,7 +55,7 @@ template <typename Settings, typename Update>
 bool FeatureSettingsManager::updateSettings(const Settings& settings, Update update,
                                             const std::function<void()>& changed)
 {
-    std::optional<UserSession> session;
+    std::optional<AccountSession> session;
     bool persisted;
     {
         // Keep user selection stable through the synchronous database write.
@@ -65,7 +65,7 @@ bool FeatureSettingsManager::updateSettings(const Settings& settings, Update upd
         {
             return false;
         }
-        persisted = ((*mModel).*update)(session->userDataId, session->dbId, settings);
+        persisted = ((*mModel).*update)(session->account.id, session->dbId, settings);
     }
     if (isSelected(*session))
     {
@@ -91,19 +91,19 @@ void FeatureSettingsManager::clearSelectionLocked()
 {
     if (mSession)
     {
-        mModel->eraseSettings(mSession->userDataId);
+        mModel->eraseSettings(mSession->account.id);
         mSession.reset();
     }
 }
 
-std::optional<UserSession> FeatureSettingsManager::accountSession() const
+std::optional<AccountSession> FeatureSettingsManager::accountSession() const
 {
     const auto core = mCoreFrameworkWPtr.lock();
     const auto account = core ? core->getService<IAccountService>().lock() : nullptr;
     return account ? account->currentSession() : std::nullopt;
 }
 
-std::optional<UserSession> FeatureSettingsManager::selectedSettingsLocked() const
+std::optional<AccountSession> FeatureSettingsManager::selectedSettingsLocked() const
 {
     if (mSession)
     {
@@ -116,20 +116,20 @@ std::optional<UserSession> FeatureSettingsManager::selectedSettingsLocked() cons
     return std::nullopt;
 }
 
-bool FeatureSettingsManager::isSelected(const UserSession& session) const
+bool FeatureSettingsManager::isSelected(const AccountSession& session) const
 {
     std::scoped_lock lock(mMutex);
     const auto selected = selectedSettingsLocked();
     return selected && sameSession(*selected, session);
 }
 
-void FeatureSettingsManager::onUserSessionOpened(const UserSession& session, std::function<void()> ready)
+void FeatureSettingsManager::onUserSessionOpened(const AccountSession& session, std::function<void()> ready)
 {
     std::size_t attempt;
     {
         std::scoped_lock lock(mMutex);
         if (!mActive || mSession ||
-            session.userDataId.empty() || session.sessionId.empty() || session.dbId.empty())
+            session.account.id.empty() || session.id.empty() || session.dbId.empty())
         {
             return;
         }
@@ -144,7 +144,7 @@ void FeatureSettingsManager::onUserSessionOpened(const UserSession& session, std
     loadSettings(session, attempt, std::move(ready));
 }
 
-void FeatureSettingsManager::onUserSessionClosed(const UserSession& session)
+void FeatureSettingsManager::onUserSessionClosed(const AccountSession& session)
 {
     std::scoped_lock lock(mMutex);
     if (mSession && sameSession(*mSession, session))
@@ -153,7 +153,7 @@ void FeatureSettingsManager::onUserSessionClosed(const UserSession& session)
     }
 }
 
-void FeatureSettingsManager::loadSettings(const UserSession& session, std::size_t attempt,
+void FeatureSettingsManager::loadSettings(const AccountSession& session, std::size_t attempt,
                                           std::function<void()> ready)
 {
     mModel->loadSettings(session.dbId, [weakSelf = weak_from_this(), session, attempt, ready = std::move(ready)]
@@ -170,7 +170,7 @@ void FeatureSettingsManager::loadSettings(const UserSession& session, std::size_
             {
                 return;
             }
-            self->mModel->applyLoadedSettings(session.userDataId, std::move(settings));
+            self->mModel->applyLoadedSettings(session.account.id, std::move(settings));
         }
         if (self->isSelected(session))
         {

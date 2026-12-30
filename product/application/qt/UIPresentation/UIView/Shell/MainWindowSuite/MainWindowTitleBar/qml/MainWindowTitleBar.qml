@@ -14,7 +14,7 @@ Rectangle
     property MainWindowTitleBarController controller: MainWindowTitleBarController {}
 
     signal avatarClicked()
-    signal remoteSignInRequested()
+    signal accountSignInRequested()
     signal closeSessionRequested()
 
     onAvatarClicked: accountMenu.popup(0, avatarButton.height)
@@ -157,19 +157,18 @@ Rectangle
             height: 32
             verticalAlignment: Text.AlignVCenter
             text: root.controller.guestSession ? qsTr("Guest")
-                : root.controller.offlineSession ? qsTr("%1 (offline)").arg(root.controller.accountName)
-                                                : root.controller.accountName
+                : root.controller.accountName
             textFormat: Text.PlainText
             maximumLineCount: 1
             elide: Text.ElideRight
         }
 
         UTMenuItem {
-            objectName: "remoteSignInAction"
+            objectName: "accountSignInAction"
             visible: root.controller.guestSession
             height: root.controller.guestSession ? itemHeight : 0
             text: qsTr("Sign in or register")
-            onTriggered: root.remoteSignInRequested()
+            onTriggered: root.accountSignInRequested()
         }
 
         UTMenuItem {

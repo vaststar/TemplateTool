@@ -8,15 +8,12 @@ endif()
 
 set(account_service_sources
     src/AccountNotificationSink.h
-    src/AccountStartup.h
     src/AccountDBAccess.h
     src/AccountDBAccess.cpp
     src/AccountManager.h
     src/AccountManager.cpp
     src/AccountModel.h
     src/AccountModel.cpp
-    src/RemoteAuthSession.h
-    src/RemoteAuthSession.cpp
     src/AccountService.h
     src/AccountService.cpp
     src/Adapters/AccountAdapter.h

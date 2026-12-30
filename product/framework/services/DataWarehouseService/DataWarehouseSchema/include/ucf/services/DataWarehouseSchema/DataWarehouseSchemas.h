@@ -104,19 +104,16 @@ struct DATA_WAREHOUSE_SCHEMA_API AccountStartupTable: public ucf::service::model
     AccountStartupTable();
     static constexpr auto TableName = "AccountStartup";
     static constexpr auto SlotField = "Slot";
-    static constexpr auto GuestDataIdField = "GuestDataId";
-    static constexpr auto LastDataIdField = "LastDataId";
-    static constexpr auto RefreshTokenField = "RefreshToken";
-    static constexpr auto GatewayOriginField = "GatewayOrigin";
+    static constexpr auto LastAccountIdField = "LastAccountId";
 };
 
-struct DATA_WAREHOUSE_SCHEMA_API RemoteAccountTable: public ucf::service::model::DBTableModel
+struct DATA_WAREHOUSE_SCHEMA_API AccountTable: public ucf::service::model::DBTableModel
 {
-    RemoteAccountTable();
-    static constexpr auto TableName = "RemoteAccount";
-    static constexpr auto RemoteUserIdField = "RemoteUserId";
-    static constexpr auto UserDataIdField = "UserDataId";
+    AccountTable();
+    static constexpr auto TableName = "Account";
+    static constexpr auto AccountIdField = "AccountId";
     static constexpr auto DisplayNameField = "DisplayName";
+    static constexpr auto RefreshTokenField = "RefreshToken";
 };
 
 struct DATA_WAREHOUSE_SCHEMA_API ScreenshotSettingsTable: public ucf::service::model::DBTableModel

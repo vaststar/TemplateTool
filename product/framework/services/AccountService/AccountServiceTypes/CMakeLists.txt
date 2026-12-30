@@ -7,5 +7,6 @@ BuildInterface(
         include/ucf/services/AccountService/AccountTypes.h
     TARGET_INCLUDE_DIRECTORIES_BUILD_INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include
     TARGET_INCLUDE_DIRECTORIES_INSTALL_INTERFACE include
+    TARGET_ADD_LINK_LIBRARY_PUBLIC UUIDUtils
     IDE_FOLDER framework/services
 )

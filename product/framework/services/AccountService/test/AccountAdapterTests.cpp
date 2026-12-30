@@ -18,7 +18,10 @@
 #include <ucf/services/ClientInfoService/ClientInfoServiceCreator.h>
 #include <ucf/services/ClientInfoService/IClientInfoService.h>
 #include <ucf/services/DataWarehouseService/DataWarehouseServiceCreator.h>
+#include <ucf/services/DataWarehouseService/IDataWarehouseService.h>
+#include <ucf/services/DataWarehouseSchema/DataWarehouseSchemas.h>
 #include <ucf/services/DataWarehouseService/DatabaseDataRecord.h>
+#include <ucf/services/DataWarehouseService/DatabaseConfig.h>
 #include <fakes/ucf/CoreFramework/FakeCoreFramework.h>
 #include <fakes/ucf/services/FakeNetworkService.h>
 #include <ucf/services/NetworkService/http/INetworkHttpManager.h>
@@ -46,7 +49,8 @@ using ucf::service::RemoteServiceEndpointResult;
 using ucf::service::RemoteServiceKind;
 using ucf::utilities::JsonValue;
 using trompeloeil::_;
-using Error = RemoteAccountErrorKind;
+using Error = ucf::adapter::AccountErrorKind;
+using AdapterAccountError = ucf::adapter::AccountError;
 
 constexpr auto gatewayOrigin = "https://gateway.invalid:9443";
 constexpr auto userId = "00000000-0000-4000-8000-0000000000aa";
@@ -131,7 +135,7 @@ TEST_CASE("Account adapter sends login through NetworkService and returns an own
     };
     REQUIRE_CALL(*fixture.http, sendHttpRestRequest(_, _, _)).LR_SIDE_EFFECT(capture(_1, _2));
 
-    std::optional<RemoteAccountLoginResult> result;
+    std::optional<AccountLoginResult> result;
     {
         AccountAdapter adapter(fixture.core);
         CHECK(adapter.login("test@example.invalid", "test\"password", [&](auto value) {
@@ -140,7 +144,6 @@ TEST_CASE("Account adapter sends login through NetworkService and returns an own
     }
 
     REQUIRE(reply);
-    // The reply must carry the origin of the submitted request even if the current endpoint has changed.
     fixture.authEndpoint = RemoteServiceEndpoint{
         "https://other.invalid", "https://other.invalid/api/auth"};
     {
@@ -150,15 +153,13 @@ TEST_CASE("Account adapter sends login through NetworkService and returns an own
         reply(response);
     }
     REQUIRE(result);
-    REQUIRE(std::holds_alternative<RemoteAccountLogin>(*result));
-    const auto& login = std::get<RemoteAccountLogin>(*result);
+    REQUIRE(std::holds_alternative<AccountLogin>(*result));
+    const auto& login = std::get<AccountLogin>(*result);
     CHECK(login.user.userId == userId);
     CHECK(login.user.email == "test@example.invalid");
     CHECK(login.user.displayName == "Test User");
     CHECK(login.tokens.accessToken.value == "test.access.token");
-    CHECK(login.tokens.accessToken.gatewayOrigin == gatewayOrigin);
     CHECK(login.tokens.refreshToken.value == "test-refresh");
-    CHECK(login.tokens.refreshToken.gatewayOrigin == gatewayOrigin);
     CHECK(login.tokens.expiresIn == std::chrono::seconds(900));
 }
 
@@ -186,12 +187,12 @@ TEST_CASE("Account adapter maps login failures without starting a second request
     REQUIRE_CALL(*fixture.http, sendHttpRestRequest(_, _, _)).LR_SIDE_EFFECT(_2(response));
 
     AccountAdapter adapter(fixture.core);
-    std::optional<RemoteAccountLoginResult> result;
+    std::optional<AccountLoginResult> result;
     adapter.login("test@example.invalid", "password", [&](auto value) { result = std::move(value); });
 
     REQUIRE(result);
-    REQUIRE(std::holds_alternative<RemoteAccountError>(*result));
-    const auto& error = std::get<RemoteAccountError>(*result);
+    REQUIRE(std::holds_alternative<AdapterAccountError>(*result));
+    const auto& error = std::get<AdapterAccountError>(*result);
     CHECK(error.kind == expected);
     CHECK(error.httpStatus == status);
     CHECK(error.serviceCode == code);
@@ -214,11 +215,11 @@ TEST_CASE("Account adapter preserves timeout, TLS and cancellation failures", "[
     REQUIRE_CALL(*fixture.http, sendHttpRestRequest(_, _, _)).LR_SIDE_EFFECT(_2(response));
 
     AccountAdapter adapter(fixture.core);
-    std::optional<RemoteAccountLoginResult> result;
+    std::optional<AccountLoginResult> result;
     adapter.login("test@example.invalid", "password", [&](auto value) { result = std::move(value); });
     REQUIRE(result);
-    REQUIRE(std::holds_alternative<RemoteAccountError>(*result));
-    CHECK(std::get<RemoteAccountError>(*result).kind == expected);
+    REQUIRE(std::holds_alternative<AdapterAccountError>(*result));
+    CHECK(std::get<AdapterAccountError>(*result).kind == expected);
 }
 
 TEST_CASE("Account adapter reports an endpoint configuration error without sending credentials", "[AccountAdapter]")
@@ -228,11 +229,11 @@ TEST_CASE("Account adapter reports an endpoint configuration error without sendi
     FORBID_CALL(*fixture.http, sendHttpRestRequest(_, _, _));
 
     AccountAdapter adapter(fixture.core);
-    std::optional<RemoteAccountLoginResult> result;
+    std::optional<AccountLoginResult> result;
     CHECK(adapter.login("test@example.invalid", "password", [&](auto value) { result = std::move(value); }).empty());
     REQUIRE(result);
-    REQUIRE(std::holds_alternative<RemoteAccountError>(*result));
-    const auto& error = std::get<RemoteAccountError>(*result);
+    REQUIRE(std::holds_alternative<AdapterAccountError>(*result));
+    const auto& error = std::get<AdapterAccountError>(*result);
     CHECK(error.kind == Error::EndpointUnavailable);
     CHECK(error.endpointError == RemoteEndpointError::InvalidOrigin);
 }
@@ -245,11 +246,11 @@ TEST_CASE("Account adapter reports missing framework or network service inline",
 
     const bool withFramework = GENERATE(false, true);
     AccountAdapter adapter(withFramework ? fixture.core : nullptr);
-    std::optional<RemoteAccountLoginResult> result;
+    std::optional<AccountLoginResult> result;
     CHECK(adapter.login("test@example.invalid", "password", [&](auto value) { result = std::move(value); }).empty());
     REQUIRE(result);
-    REQUIRE(std::holds_alternative<RemoteAccountError>(*result));
-    CHECK(std::get<RemoteAccountError>(*result).kind ==
+    REQUIRE(std::holds_alternative<AdapterAccountError>(*result));
+    CHECK(std::get<AdapterAccountError>(*result).kind ==
           (withFramework ? Error::ServiceUnavailable : Error::EndpointUnavailable));
 }
 
@@ -275,32 +276,30 @@ TEST_CASE("Account adapter registers, refreshes and logs out through the auth en
     expectedBody = JsonValue::object({{"email", "test@example.invalid"}, {"password", "test-password"}, {"name", "Test User"}});
     response.setHttpResponseCode(201);
     response.setResponseBody(R"({"code":0,"data":{"id":"00000000-0000-4000-8000-0000000000aa","email":"test@example.invalid","name":"Test User"}})");
-    std::optional<RemoteAccountResult<RemoteAccountUser>> registration;
+    std::optional<AccountResult<AccountUser>> registration;
     adapter.registerAccount("test@example.invalid", "test-password", "Test User",
                             [&](auto value) { registration = std::move(value); });
     REQUIRE(registration);
-    REQUIRE(std::holds_alternative<RemoteAccountUser>(*registration));
-    CHECK(std::get<RemoteAccountUser>(*registration).userId == userId);
+    REQUIRE(std::holds_alternative<AccountUser>(*registration));
+    CHECK(std::get<AccountUser>(*registration).userId == userId);
 
     expectedPath = "/refresh";
     expectedBody = JsonValue::object({{"refresh_token", "old-refresh"}});
     response.setHttpResponseCode(200);
     response.setResponseBody(R"({"code":0,"data":{"access_token":"next.access.token","refresh_token":"rotated-refresh","expires_in":900}})");
-    std::optional<RemoteAccountResult<RemoteAccountTokens>> refreshed;
-    adapter.refresh({"old-refresh", gatewayOrigin}, [&](auto value) { refreshed = std::move(value); });
+    std::optional<AccountResult<AccountTokens>> refreshed;
+    adapter.refresh({"old-refresh"}, [&](auto value) { refreshed = std::move(value); });
     REQUIRE(refreshed);
-    REQUIRE(std::holds_alternative<RemoteAccountTokens>(*refreshed));
-    const auto& tokens = std::get<RemoteAccountTokens>(*refreshed);
+    REQUIRE(std::holds_alternative<AccountTokens>(*refreshed));
+    const auto& tokens = std::get<AccountTokens>(*refreshed);
     CHECK(tokens.accessToken.value == "next.access.token");
-    CHECK(tokens.accessToken.gatewayOrigin == gatewayOrigin);
     CHECK(tokens.refreshToken.value == "rotated-refresh");
-    CHECK(tokens.refreshToken.gatewayOrigin == gatewayOrigin);
     CHECK(tokens.expiresIn == std::chrono::seconds(900));
 
     expectedPath = "/logout";
     expectedBody = JsonValue::object({{"refresh_token", "rotated-refresh"}});
     response.setResponseBody(R"({"code":0,"data":{"ok":true}})");
-    std::optional<RemoteAccountResult<bool>> loggedOut;
+    std::optional<AccountResult<bool>> loggedOut;
     adapter.logout(tokens.refreshToken, [&](auto value) { loggedOut = std::move(value); });
     REQUIRE(loggedOut);
     REQUIRE(std::holds_alternative<bool>(*loggedOut));
@@ -325,11 +324,11 @@ TEST_CASE("Account adapter uses the User endpoint and Bearer header for profile 
     };
     REQUIRE_CALL(*fixture.http, sendHttpRestRequest(_, _, _)).LR_SIDE_EFFECT(complete(_1, _2));
 
-    std::optional<RemoteAccountResult<RemoteAccountProfile>> result;
-    adapter.getProfile({"test.access.token", gatewayOrigin}, [&](auto value) { result = std::move(value); });
+    std::optional<AccountResult<AccountProfile>> result;
+    adapter.getProfile({"test.access.token"}, [&](auto value) { result = std::move(value); });
     REQUIRE(result);
-    REQUIRE(std::holds_alternative<RemoteAccountProfile>(*result));
-    const auto& profile = std::get<RemoteAccountProfile>(*result);
+    REQUIRE(std::holds_alternative<AccountProfile>(*result));
+    const auto& profile = std::get<AccountProfile>(*result);
     CHECK(profile.userId == userId);
     CHECK(profile.displayName.empty());
 }
@@ -341,10 +340,10 @@ TEST_CASE("Account adapter uses the shared error result for account operations",
     HttpRestResponse response;
     REQUIRE_CALL(*fixture.http, sendHttpRestRequest(_, _, _)).LR_SIDE_EFFECT(_2(response));
 
-    std::optional<RemoteAccountError> error;
+    std::optional<AdapterAccountError> error;
     const auto record = [&error](auto result) {
-        REQUIRE(std::holds_alternative<RemoteAccountError>(result));
-        error = std::get<RemoteAccountError>(result);
+        REQUIRE(std::holds_alternative<AdapterAccountError>(result));
+        error = std::get<AdapterAccountError>(result);
     };
 
     SECTION("Registration email conflict")
@@ -360,7 +359,7 @@ TEST_CASE("Account adapter uses the shared error result for account operations",
     {
         response.setHttpResponseCode(401);
         response.setResponseBody(R"({"code":40104})");
-        adapter.refresh({"old-refresh", gatewayOrigin}, record);
+        adapter.refresh({"old-refresh"}, record);
         REQUIRE(error);
         CHECK(error->kind == Error::InvalidRefreshToken);
         CHECK(error->serviceCode == 40104);
@@ -369,7 +368,7 @@ TEST_CASE("Account adapter uses the shared error result for account operations",
     {
         response.setHttpResponseCode(401);
         response.setResponseBody(R"({"code":40102})");
-        adapter.getProfile({"old.access.token", gatewayOrigin}, record);
+        adapter.getProfile({"old.access.token"}, record);
         REQUIRE(error);
         CHECK(error->kind == Error::Unauthorized);
         CHECK(error->serviceCode == 40102);
@@ -378,7 +377,7 @@ TEST_CASE("Account adapter uses the shared error result for account operations",
     {
         response.setHttpResponseCode(200);
         response.setResponseBody(R"({"code":0,"data":{"ok":false}})");
-        adapter.logout({"test-refresh", gatewayOrigin}, record);
+        adapter.logout({"test-refresh"}, record);
         REQUIRE(error);
         CHECK(error->kind == Error::InvalidResponse);
     }
@@ -391,45 +390,30 @@ TEST_CASE("Account adapter rejects an invalid Bearer value before submitting a p
     FORBID_CALL(*fixture.http, sendHttpRestRequest(_, _, _));
 
     const auto* token = GENERATE("", "token with space", "token\r\n");
-    std::optional<RemoteAccountResult<RemoteAccountProfile>> result;
-    CHECK(adapter.getProfile({token, gatewayOrigin}, [&](auto value) { result = std::move(value); }).empty());
+    std::optional<AccountResult<AccountProfile>> result;
+    CHECK(adapter.getProfile({token}, [&](auto value) { result = std::move(value); }).empty());
     REQUIRE(result);
-    REQUIRE(std::holds_alternative<RemoteAccountError>(*result));
-    CHECK(std::get<RemoteAccountError>(*result).kind == Error::InvalidInput);
+    REQUIRE(std::holds_alternative<AdapterAccountError>(*result));
+    CHECK(std::get<AdapterAccountError>(*result).kind == Error::InvalidInput);
 }
 
-TEST_CASE("Account adapter keeps existing credentials at their original gateway", "[AccountAdapter]")
+TEST_CASE("Account adapter sends saved credentials to the currently configured gateway", "[AccountAdapter]")
 {
     AdapterFixture fixture;
     AccountAdapter adapter(fixture.core);
-    FORBID_CALL(*fixture.http, sendHttpRestRequest(_, _, _));
-    constexpr auto previousOrigin = "https://gateway.invalid:8443";
-    std::optional<RemoteAccountError> error;
-    const auto record = [&](auto result) {
-        REQUIRE(std::holds_alternative<RemoteAccountError>(result));
-        error = std::get<RemoteAccountError>(result);
+    fixture.authEndpoint = RemoteServiceEndpoint{"https://new.invalid", "https://new.invalid/api/auth"};
+    const auto reply = [](const HttpRestRequest& request, const HttpRestResponseCallbackFunc& complete) {
+        CHECK(request.getRequestUri() == "https://new.invalid/api/auth/refresh");
+        CHECK(JsonValue::parse(request.getPayloadJsonString()).get("refresh_token").asString() == "old-refresh");
+        HttpRestResponse response;
+        response.setHttpResponseCode(401);
+        response.setResponseBody(R"({"code":40104})");
+        complete(response);
     };
-
-    SECTION("Refresh")
-    {
-        CHECK(adapter.refresh({"old-refresh", previousOrigin}, record).empty());
-    }
-    SECTION("Logout")
-    {
-        CHECK(adapter.logout({"old-refresh", previousOrigin}, record).empty());
-    }
-    SECTION("Profile")
-    {
-        CHECK(adapter.getProfile({"old.access.token", previousOrigin}, record).empty());
-    }
-    SECTION("Unbound credential")
-    {
-        CHECK(adapter.refresh({"old-refresh", {}}, record).empty());
-    }
-    REQUIRE(error);
-    CHECK(error->kind == Error::CredentialOriginMismatch);
-    CHECK(error->httpStatus == 0);
-    CHECK(error->serviceCode == 0);
+    REQUIRE_CALL(*fixture.http, sendHttpRestRequest(_, _, _)).LR_SIDE_EFFECT(reply(_1, _2));
+    adapter.refresh({"old-refresh"}, [](auto result) {
+        CHECK(std::get<AdapterAccountError>(result).kind == Error::InvalidRefreshToken);
+    });
 }
 
 TEST_CASE("Account adapter rejects missing refresh credentials before sending", "[AccountAdapter]")
@@ -437,19 +421,19 @@ TEST_CASE("Account adapter rejects missing refresh credentials before sending", 
     AdapterFixture fixture;
     AccountAdapter adapter(fixture.core);
     FORBID_CALL(*fixture.http, sendHttpRestRequest(_, _, _));
-    std::optional<RemoteAccountError> error;
+    std::optional<AdapterAccountError> error;
     const auto record = [&](auto result) {
-        REQUIRE(std::holds_alternative<RemoteAccountError>(result));
-        error = std::get<RemoteAccountError>(result);
+        REQUIRE(std::holds_alternative<AdapterAccountError>(result));
+        error = std::get<AdapterAccountError>(result);
     };
 
     SECTION("Refresh")
     {
-        CHECK(adapter.refresh({{}, gatewayOrigin}, record).empty());
+        CHECK(adapter.refresh({{}}, record).empty());
     }
     SECTION("Logout")
     {
-        CHECK(adapter.logout({{}, gatewayOrigin}, record).empty());
+        CHECK(adapter.logout({{}}, record).empty());
     }
     REQUIRE(error);
     CHECK(error->kind == Error::InvalidInput);
@@ -458,7 +442,7 @@ TEST_CASE("Account adapter rejects missing refresh credentials before sending", 
 namespace {
 
 using namespace ucf::service;
-using ucf::service::test::openAndWait;
+using DomainError = ucf::service::AccountError;
 
 class AuthEndpointService final : public IRemoteEndpointService
 {
@@ -494,7 +478,7 @@ struct PendingHttpRequest
     }
 };
 
-class RemoteAccountRuntime
+class AccountRuntime
 {
 public:
     const std::shared_ptr<ucf::framework::ICoreFramework> core = ucf::framework::createCoreFramework();
@@ -502,7 +486,7 @@ public:
     const std::shared_ptr<IClientInfoService> clientInfo = impl::createClientInfoService(core);
     const std::shared_ptr<IAccountService> account = impl::createAccountService(core);
 
-    RemoteAccountRuntime()
+    AccountRuntime()
     {
         core->initCoreFramework();
         core->registerService<IDataWarehouseService>(warehouse);
@@ -514,7 +498,7 @@ public:
         clientInfo->initializeAppClient();
     }
 
-    ~RemoteAccountRuntime() { core->exitCoreFramework(); }
+    ~AccountRuntime() { core->exitCoreFramework(); }
 
     PendingHttpRequest takeRequest()
     {
@@ -555,16 +539,16 @@ private:
 class SignInResults final : public std::enable_shared_from_this<SignInResults>
 {
 public:
-    RemoteSignInCompletion completion()
+    SignInCompletion completion()
     {
-        return [self = shared_from_this()](RemoteSignInResult result) {
+        return [self = shared_from_this()](ucf::service::AccountResult<AccountSession> result) {
             std::scoped_lock lock(self->mMutex);
             self->mResults.push_back(result);
             self->mChanged.notify_one();
         };
     }
 
-    RemoteSignInResult takeResult()
+    ucf::service::AccountResult<AccountSession> takeResult()
     {
         std::unique_lock lock(mMutex);
         REQUIRE(mChanged.wait_for(lock, std::chrono::seconds(5), [this] { return !mResults.empty(); }));
@@ -576,20 +560,28 @@ public:
 private:
     std::mutex mMutex;
     std::condition_variable mChanged;
-    std::deque<RemoteSignInResult> mResults;
+    std::deque<ucf::service::AccountResult<AccountSession>> mResults;
 };
 
-std::string storedRefreshToken(const RemoteAccountRuntime& runtime)
+std::string storedRefreshToken(const AccountRuntime& runtime, const AccountId& id)
 {
-    using Startup = db::schema::AccountStartupTable;
-    const auto dbId = runtime.clientInfo->getSharedDatabaseId();
-    REQUIRE(dbId);
+    using Profile = db::schema::AccountTable;
+    const auto dbId = "data:" + id;
+    const auto path = std::filesystem::path(runtime.clientInfo->getAppDataStoragePath()) / "users" / id / "data.db";
+    REQUIRE(std::filesystem::is_regular_file(path));
+    model::SqliteDBConfig config(dbId, path.string());
+    const auto opened = runtime.warehouse->initializeDB(config, db::schema::userDatabaseTables());
+    REQUIRE(opened != InitializeDBResult::Failed);
     std::string token;
-    runtime.warehouse->fetchFromDatabase(*dbId, Startup::TableName, {Startup::RefreshTokenField}, {},
+    runtime.warehouse->fetchFromDatabase(dbId, Profile::TableName, {Profile::RefreshTokenField}, {},
         [&](const model::DatabaseDataRecords& rows) {
             REQUIRE(rows.size() == 1);
-            token = rows.front().getColumnData(Startup::RefreshTokenField).getStringValue();
+            token = rows.front().getColumnData(Profile::RefreshTokenField).getStringValue();
         });
+    if (opened == InitializeDBResult::Created)
+    {
+        REQUIRE(runtime.warehouse->closeDB(dbId) == DbCloseResult::Closed);
+    }
     return token;
 }
 
@@ -598,211 +590,227 @@ constexpr auto password = "test-password";
 
 } // namespace
 
-TEST_CASE("Remote sign-in preserves a guest on failure and opens the same account data after restart", "[AccountRemoteSignIn]")
+TEST_CASE("Password sign-in preserves a guest on failure and opens the same account data after restart", "[AccountSignIn]")
 {
     const test::TemporaryDirectory storage;
     const test::ScopedStorageRoot storageRoot(storage.path);
-    std::optional<UserSession> firstRemote;
+    std::optional<AccountSession> firstAccount;
     {
-        RemoteAccountRuntime runtime;
+        AccountRuntime runtime;
         const auto observer = std::make_shared<SignInResults>();
-        REQUIRE(openAndWait(*runtime.account) == UserDataOpenResult::Opened);
+        REQUIRE(std::holds_alternative<AccountSession>(ucf::service::test::openGuest(*runtime.account)));
         const auto guest = runtime.account->currentSession();
         REQUIRE(guest);
 
-        runtime.account->signIn(email, password, observer->completion());
+        runtime.account->signIn(PasswordSignIn{email, password}, observer->completion());
         const auto denied = runtime.takeRequest();
         CHECK(denied.url == "https://gateway.invalid:9443/api/auth/login");
-        CHECK(runtime.account->closeUserSession() == UserSessionCloseResult::Busy);
+        CHECK(std::get<DomainError>(ucf::service::test::signOutAndWait(*runtime.account)) == DomainError::Busy);
         denied.reply(401, R"({"code":40103})");
-        CHECK(observer->takeResult() == RemoteSignInResult::InvalidCredentials);
+        CHECK(std::get<DomainError>(observer->takeResult()) == DomainError::InvalidCredentials);
         CHECK(runtime.account->currentSession() == guest);
         CHECK(runtime.warehouse->isDatabaseReady(guest->dbId));
 
-        runtime.account->signIn(email, password, observer->completion());
+        runtime.warehouse->fetchFromDatabase(guest->dbId, db::schema::UserContactTable::TableName,
+            {db::schema::UserContactTable::ContactIdField}, {}, [&](const model::DatabaseDataRecords&) {
+                runtime.account->signIn(PasswordSignIn{email, password}, observer->completion());
+                runtime.takeRequest().reply(200, loginPayload);
+                CHECK(std::get<DomainError>(observer->takeResult()) == DomainError::Busy);
+                CHECK(runtime.account->currentSession() == guest);
+            });
+
+        runtime.account->signIn(PasswordSignIn{email, password}, observer->completion());
         runtime.takeRequest().reply(200, loginPayload);
-        CHECK(observer->takeResult() == RemoteSignInResult::SignedIn);
-        firstRemote = runtime.account->currentSession();
-        REQUIRE(firstRemote);
-        CHECK(firstRemote->remoteAccount == RemoteAccountIdentity{userId, "Test User"});
-        CHECK(firstRemote->userDataId != guest->userDataId);
+        CHECK(std::holds_alternative<AccountSession>(observer->takeResult()));
+        firstAccount = runtime.account->currentSession();
+        REQUIRE(firstAccount);
+        CHECK(firstAccount->account == Account{userId, AccountKind::Registered, "Test User"});
+        CHECK(firstAccount->account.id != guest->account.id);
         CHECK_FALSE(runtime.warehouse->isDatabaseReady(guest->dbId));
-        CHECK(runtime.warehouse->isDatabaseReady(firstRemote->dbId));
+        CHECK(runtime.warehouse->isDatabaseReady(firstAccount->dbId));
     }
     {
-        RemoteAccountRuntime runtime;
+        AccountRuntime runtime;
         const auto observer = std::make_shared<SignInResults>();
-        runtime.account->signIn(email, password, observer->completion());
+        runtime.account->signIn(PasswordSignIn{email, password}, observer->completion());
         runtime.takeRequest().reply(200, loginPayload);
-        CHECK(observer->takeResult() == RemoteSignInResult::SignedIn);
+        CHECK(std::holds_alternative<AccountSession>(observer->takeResult()));
         const auto reopened = runtime.account->currentSession();
         REQUIRE(reopened);
-        CHECK(reopened->userDataId == firstRemote->userDataId);
-        CHECK(reopened->dbId == firstRemote->dbId);
-        CHECK(reopened->sessionId != firstRemote->sessionId);
+        CHECK(reopened->account.id == firstAccount->account.id);
+        CHECK(reopened->dbId == firstAccount->dbId);
+        CHECK(reopened->id != firstAccount->id);
 
-        runtime.account->signIn("other@example.invalid", password, observer->completion());
-        CHECK(observer->takeResult() == RemoteSignInResult::AlreadySignedIn);
-        runtime.account->registerAndSignIn("other@example.invalid", password, "Another User", observer->completion());
-        CHECK(observer->takeResult() == RemoteSignInResult::AlreadySignedIn);
+        runtime.account->signIn(PasswordSignIn{"other@example.invalid", password}, observer->completion());
+        CHECK(std::get<DomainError>(observer->takeResult()) == DomainError::AlreadySignedIn);
+        const auto registration = ucf::service::test::waitForAccountResult<Account>([&](auto done) {
+            runtime.account->registerAccount({{"other@example.invalid", password}, "Another User"}, std::move(done));
+        });
+        CHECK(std::get<DomainError>(registration) == DomainError::AlreadySignedIn);
         CHECK(runtime.requestsEmpty());
         CHECK(runtime.account->currentSession() == reopened);
 
-        using db::schema::UserContactTable;
-        runtime.warehouse->fetchFromDatabase(reopened->dbId, UserContactTable::TableName,
-            {UserContactTable::ContactIdField}, {}, [&](const model::DatabaseDataRecords&) {
-                CHECK(runtime.account->closeUserSession() == UserSessionCloseResult::Busy);
-            });
-        CHECK(runtime.requestsEmpty());
-        CHECK(runtime.account->currentSession() == reopened);
-
-        CHECK(runtime.account->closeUserSession() == UserSessionCloseResult::Closed);
+        CHECK(std::holds_alternative<std::monostate>(ucf::service::test::signOutAndWait(*runtime.account)));
         CHECK_FALSE(runtime.warehouse->isDatabaseReady(reopened->dbId));
         CHECK_FALSE(runtime.account->currentSession());
+        CHECK_FALSE(runtime.account->accessToken(reopened->account.id, reopened->id));
         const auto logout = runtime.takeRequest();
         CHECK(logout.url == "https://gateway.invalid:9443/api/auth/logout");
         CHECK(JsonValue::parse(logout.body).get("refresh_token").asString() == "test-refresh");
         logout.reply(503, R"({"code":50300})");
         CHECK_FALSE(runtime.account->currentSession());
 
-        runtime.account->signIn(email, password, observer->completion());
+        runtime.account->signIn(PasswordSignIn{email, password}, observer->completion());
         runtime.takeRequest().reply(200, loginPayload);
-        CHECK(observer->takeResult() == RemoteSignInResult::SignedIn);
+        CHECK(std::holds_alternative<AccountSession>(observer->takeResult()));
         const auto signedIn = runtime.account->currentSession();
         REQUIRE(signedIn);
-        CHECK(signedIn->userDataId == reopened->userDataId);
-        CHECK(signedIn->sessionId != reopened->sessionId);
+        CHECK(signedIn->account.id == reopened->account.id);
+        CHECK(signedIn->id != reopened->id);
     }
 }
 
-TEST_CASE("Startup restores the saved remote account online or offline", "[AccountRestore]")
+TEST_CASE("Startup opens the saved account before background renewal", "[AccountRestore]")
 {
     const test::TemporaryDirectory storage;
     const test::ScopedStorageRoot storageRoot(storage.path);
-    std::optional<UserSession> signedIn;
+    SessionId firstSessionId;
     {
-        RemoteAccountRuntime runtime;
+        AccountRuntime runtime;
         const auto observer = std::make_shared<SignInResults>();
-        runtime.account->signIn(email, password, observer->completion());
+        runtime.account->signIn(PasswordSignIn{email, password}, observer->completion());
         runtime.takeRequest().reply(200, loginPayload);
-        REQUIRE(observer->takeResult() == RemoteSignInResult::SignedIn);
-        signedIn = runtime.account->currentSession();
-        REQUIRE(signedIn);
-        REQUIRE(signedIn->remoteOnline);
-        CHECK(storedRefreshToken(runtime) == "test-refresh");
+        const auto session = std::get<AccountSession>(observer->takeResult());
+        firstSessionId = session.id;
+        CHECK(storedRefreshToken(runtime, userId) == "test-refresh");
     }
 
-    RemoteAccountRuntime restarted;
-    const auto observer = std::make_shared<test::OpenResultWaiter>();
-    restarted.account->restoreLastSession([observer](UserDataOpenResult result) { observer->finish(result); });
+    AccountRuntime restarted;
+    const auto observer = std::make_shared<SignInResults>();
+    const auto lastId = std::get<std::optional<AccountId>>(ucf::service::test::readLastAccountId(*restarted.account));
+    REQUIRE(lastId);
+    restarted.account->signIn(SavedSignIn{*lastId}, observer->completion());
+    const auto current = std::get<AccountSession>(observer->takeResult());
     const auto refresh = restarted.takeRequest();
     CHECK(refresh.url == "https://gateway.invalid:9443/api/auth/refresh");
     CHECK(JsonValue::parse(refresh.body).get("refresh_token").asString() == "test-refresh");
-    CHECK_FALSE(restarted.account->currentSession());
+    CHECK(current.account == Account{userId, AccountKind::Registered, "Test User"});
+    CHECK(current.id != firstSessionId);
+    CHECK(restarted.account->currentSession() == current);
+    CHECK(restarted.warehouse->isDatabaseReady(current.dbId));
+    CHECK_FALSE(restarted.account->accessToken(current.account.id, current.id));
 
-    SECTION("Online restore replaces the saved refresh token")
+    SECTION("Renewal replaces the credential without reopening the session")
     {
         refresh.reply(200, R"({"code":0,"data":{"access_token":"next.access","refresh_token":"next-refresh","expires_in":900}})");
-        REQUIRE(observer->wait() == UserDataOpenResult::Opened);
-        const auto current = restarted.account->currentSession();
-        REQUIRE(current);
-        CHECK(current->userDataId == signedIn->userDataId);
-        CHECK(current->sessionId != signedIn->sessionId);
-        CHECK(current->remoteAccount == RemoteAccountIdentity{userId, "Test User"});
-        CHECK(current->remoteOnline);
-        CHECK(storedRefreshToken(restarted) == "next-refresh");
+        CHECK(std::get<std::optional<AccountId>>(ucf::service::test::readLastAccountId(*restarted.account)) == lastId);
+        CHECK(restarted.account->currentSession() == current);
+        const auto token = restarted.account->accessToken(current.account.id, current.id);
+        REQUIRE(token);
+        CHECK(token->value == "next.access");
+        CHECK_FALSE(restarted.account->accessToken(current.account.id, firstSessionId));
+        CHECK_FALSE(restarted.account->accessToken(AccountId{GuestAccountId}, current.id));
+        CHECK(storedRefreshToken(restarted, userId) == "next-refresh");
     }
 
-    SECTION("Network loss restores the same local account without online access")
+    SECTION("A transient request failure keeps the session and credential")
     {
+        const auto error = GENERATE(ResponseErrorType::TimeoutError, ResponseErrorType::TLSError);
         HttpRestResponse response;
-        response.setErrorData({0, ResponseErrorType::TimeoutError, {}});
+        response.setErrorData({0, error, {}});
         refresh.callback(response);
-        REQUIRE(observer->wait() == UserDataOpenResult::Opened);
-        const auto current = restarted.account->currentSession();
-        REQUIRE(current);
-        CHECK(current->userDataId == signedIn->userDataId);
-        CHECK(current->remoteAccount == signedIn->remoteAccount);
-        CHECK_FALSE(current->remoteOnline);
-        CHECK(restarted.warehouse->isDatabaseReady(current->dbId));
-
-        REQUIRE(restarted.account->closeUserSession() == UserSessionCloseResult::Closed);
-        restarted.takeRequest().reply(503, R"({"code":50300})");
-        CHECK(openAndWait(*restarted.account, true) == UserDataOpenResult::NothingToRestore);
-        CHECK(storedRefreshToken(restarted).empty());
+        CHECK(std::get<std::optional<AccountId>>(ucf::service::test::readLastAccountId(*restarted.account)) == lastId);
+        CHECK(restarted.account->currentSession() == current);
+        CHECK(storedRefreshToken(restarted, userId) == "test-refresh");
     }
 
-    SECTION("A rejected refresh prompts for sign-in and clears the startup record")
+    SECTION("A generic unauthorized response does not revoke the credential")
+    {
+        refresh.reply(401, R"({"code":40101})");
+        CHECK(std::get<std::optional<AccountId>>(ucf::service::test::readLastAccountId(*restarted.account)) == lastId);
+        CHECK(restarted.account->currentSession() == current);
+        CHECK(storedRefreshToken(restarted, userId) == "test-refresh");
+    }
+
+    SECTION("An explicitly rejected token clears only that account's login")
     {
         refresh.reply(401, R"({"code":40104})");
-        CHECK(observer->wait() == UserDataOpenResult::SignInRequired);
+        CHECK(std::get<std::optional<AccountId>>(ucf::service::test::readLastAccountId(*restarted.account)) == std::nullopt);
         CHECK_FALSE(restarted.account->currentSession());
-        CHECK(storedRefreshToken(restarted).empty());
-        CHECK(openAndWait(*restarted.account, true) == UserDataOpenResult::NothingToRestore);
+        CHECK(storedRefreshToken(restarted, userId).empty());
     }
 
-    SECTION("TLS failure leaves startup at the welcome screen")
+    SECTION("A late renewal after sign-out is revoked without restoring the old account")
     {
-        HttpRestResponse response;
-        response.setErrorData({0, ResponseErrorType::TLSError, {}});
-        refresh.callback(response);
-        CHECK(observer->wait() == UserDataOpenResult::VerificationFailed);
+        REQUIRE(std::holds_alternative<std::monostate>(ucf::service::test::signOutAndWait(*restarted.account)));
+        auto logout = restarted.takeRequest();
+        CHECK(JsonValue::parse(logout.body).get("refresh_token").asString() == "test-refresh");
+        logout.reply(200, R"({"code":0,"data":{"ok":true}})");
+        refresh.reply(200, R"({"code":0,"data":{"access_token":"next.access","refresh_token":"next-refresh","expires_in":900}})");
+        logout = restarted.takeRequest();
+        CHECK(JsonValue::parse(logout.body).get("refresh_token").asString() == "next-refresh");
+        logout.reply(200, R"({"code":0,"data":{"ok":true}})");
         CHECK_FALSE(restarted.account->currentSession());
+        CHECK(storedRefreshToken(restarted, userId).empty());
     }
 }
 
-TEST_CASE("Startup restores B after A signs out and B signs in", "[AccountRestore]")
+TEST_CASE("Startup selects B without changing A's separate account database", "[AccountRestore]")
 {
     const test::TemporaryDirectory storage;
     const test::ScopedStorageRoot storageRoot(storage.path);
-    std::optional<UserSession> second;
+    const auto explicitSignOut = GENERATE(true, false);
+    const auto observer = std::make_shared<SignInResults>();
+    constexpr auto secondId = "00000000-0000-4000-8000-0000000000bb";
     {
-        RemoteAccountRuntime runtime;
-        const auto observer = std::make_shared<SignInResults>();
-        runtime.account->signIn(email, password, observer->completion());
+        AccountRuntime runtime;
+        runtime.account->signIn(PasswordSignIn{email, password}, observer->completion());
         runtime.takeRequest().reply(200, loginPayload);
-        REQUIRE(observer->takeResult() == RemoteSignInResult::SignedIn);
-        const auto first = runtime.account->currentSession();
-        REQUIRE(first);
-
-        REQUIRE(runtime.account->closeUserSession() == UserSessionCloseResult::Closed);
-        const auto logout = runtime.takeRequest();
-        CHECK(logout.url == "https://gateway.invalid:9443/api/auth/logout");
-        logout.reply(503, R"({"code":50300})");
-        CHECK(openAndWait(*runtime.account, true) == UserDataOpenResult::NothingToRestore);
-
-        auto payload = std::string(loginPayload);
-        payload.replace(payload.find(userId), std::string(userId).size(), "00000000-0000-4000-8000-0000000000bb");
-        payload.replace(payload.find("test-refresh"), std::string("test-refresh").size(), "refresh-b");
-        runtime.account->signIn("other@example.invalid", password, observer->completion());
-        runtime.takeRequest().reply(200, payload);
-        REQUIRE(observer->takeResult() == RemoteSignInResult::SignedIn);
-        second = runtime.account->currentSession();
-        REQUIRE(second);
-        CHECK(second->userDataId != first->userDataId);
-        CHECK_FALSE(runtime.warehouse->isDatabaseReady(first->dbId));
-        CHECK(storedRefreshToken(runtime) == "refresh-b");
+        REQUIRE(std::holds_alternative<AccountSession>(observer->takeResult()));
+        if (explicitSignOut)
+        {
+            REQUIRE(std::holds_alternative<std::monostate>(ucf::service::test::signOutAndWait(*runtime.account)));
+            const auto logout = runtime.takeRequest();
+            CHECK(logout.url == "https://gateway.invalid:9443/api/auth/logout");
+            logout.reply(503, R"({"code":50300})");
+            CHECK(std::get<std::optional<AccountId>>(ucf::service::test::readLastAccountId(*runtime.account)) == std::nullopt);
+        }
     }
-    RemoteAccountRuntime restarted;
-    const auto observer = std::make_shared<test::OpenResultWaiter>();
-    restarted.account->restoreLastSession([observer](UserDataOpenResult result) { observer->finish(result); });
+    {
+        AccountRuntime runtime;
+        auto payload = std::string(loginPayload);
+        payload.replace(payload.find(userId), std::string(userId).size(), secondId);
+        payload.replace(payload.find("test-refresh"), std::string("test-refresh").size(), "refresh-b");
+        runtime.account->signIn(PasswordSignIn{"other@example.invalid", password}, observer->completion());
+        runtime.takeRequest().reply(200, payload);
+        const auto second = std::get<AccountSession>(observer->takeResult());
+        CHECK(second.account.id == secondId);
+        CHECK(storedRefreshToken(runtime, userId) == (explicitSignOut ? "" : "test-refresh"));
+        CHECK(storedRefreshToken(runtime, secondId) == "refresh-b");
+    }
+    AccountRuntime restarted;
+    const auto lastId = std::get<std::optional<AccountId>>(ucf::service::test::readLastAccountId(*restarted.account));
+    REQUIRE(lastId == secondId);
+    restarted.account->signIn(SavedSignIn{*lastId}, observer->completion());
     const auto refresh = restarted.takeRequest();
     CHECK(JsonValue::parse(refresh.body).get("refresh_token").asString() == "refresh-b");
     refresh.reply(200, R"({"code":0,"data":{"access_token":"b.access","refresh_token":"next-b","expires_in":900}})");
-    REQUIRE(observer->wait() == UserDataOpenResult::Opened);
-    const auto current = restarted.account->currentSession();
-    REQUIRE(current);
-    CHECK(current->userDataId == second->userDataId);
-    CHECK(current->remoteAccount == second->remoteAccount);
+    CHECK(std::get<AccountSession>(observer->takeResult()).account.id == secondId);
+    CHECK(std::get<std::optional<AccountId>>(ucf::service::test::readLastAccountId(*restarted.account)) == lastId);
+    CHECK(storedRefreshToken(restarted, userId) == (explicitSignOut ? "" : "test-refresh"));
+    CHECK(storedRefreshToken(restarted, secondId) == "next-b");
 }
 
-TEST_CASE("Remote registration logs in only after account creation succeeds", "[AccountRemoteSignIn]")
+TEST_CASE("Registration creates the account independently of starting a session", "[AccountSignIn]")
 {
     const test::TemporaryDirectory storage;
     const test::ScopedStorageRoot storageRoot(storage.path);
-    RemoteAccountRuntime runtime;
-    const auto observer = std::make_shared<SignInResults>();
-    runtime.account->registerAndSignIn(email, password, "Test User", observer->completion());
+    AccountRuntime runtime;
+    auto result = std::async(std::launch::async, [&] {
+        return ucf::service::test::waitForAccountResult<Account>([&](auto done) {
+            runtime.account->registerAccount({{email, password}, "Test User"}, std::move(done));
+        });
+    });
     const auto registration = runtime.takeRequest();
     CHECK(registration.url == "https://gateway.invalid:9443/api/auth/register");
     CHECK(JsonValue::parse(registration.body).get("name").asString() == "Test User");
@@ -810,50 +818,32 @@ TEST_CASE("Remote registration logs in only after account creation succeeds", "[
     SECTION("Registration rejected")
     {
         registration.reply(409, R"({"code":40901})");
-        CHECK(observer->takeResult() == RemoteSignInResult::EmailTaken);
-        CHECK(runtime.requestsEmpty());
-        CHECK_FALSE(runtime.account->currentSession());
+        CHECK(std::get<DomainError>(result.get()) == DomainError::EmailTaken);
     }
-    SECTION("Registration succeeded and login failed")
+    SECTION("Registration succeeded")
     {
         registration.reply(201, R"({"code":0,"data":{"id":"00000000-0000-4000-8000-0000000000aa","email":"test@example.invalid","name":"Test User"}})");
-        const auto login = runtime.takeRequest();
-        CHECK(login.url == "https://gateway.invalid:9443/api/auth/login");
-        CHECK(JsonValue::parse(login.body).get("email").asString() == email);
-        login.reply(401, R"({"code":40103})");
-        CHECK(observer->takeResult() == RemoteSignInResult::RegisteredSignInRequired);
-        CHECK_FALSE(runtime.account->currentSession());
+        CHECK(std::get<Account>(result.get()).id == userId);
     }
-    SECTION("Registration and login succeeded")
-    {
-        registration.reply(201, R"({"code":0,"data":{"id":"00000000-0000-4000-8000-0000000000aa","email":"test@example.invalid","name":"Test User"}})");
-        runtime.takeRequest().reply(200, loginPayload);
-        CHECK(observer->takeResult() == RemoteSignInResult::SignedIn);
-        CHECK(runtime.account->currentSession());
-    }
+    CHECK(runtime.requestsEmpty());
+    CHECK_FALSE(runtime.account->currentSession());
 }
 
-TEST_CASE("Remote sign-in leaves the guest session active when the account data cannot be opened", "[AccountRemoteSignIn]")
+TEST_CASE("Password sign-in leaves the guest session active when the account data cannot be opened", "[AccountSignIn]")
 {
     const test::TemporaryDirectory storage;
     const test::ScopedStorageRoot storageRoot(storage.path);
-    RemoteAccountRuntime runtime;
+    AccountRuntime runtime;
     const auto observer = std::make_shared<SignInResults>();
-    REQUIRE(openAndWait(*runtime.account) == UserDataOpenResult::Opened);
+    REQUIRE(std::holds_alternative<AccountSession>(ucf::service::test::openGuest(*runtime.account)));
     const auto guest = runtime.account->currentSession();
     REQUIRE(guest);
 
-    const auto savedId = "11111111-1111-4111-8111-111111111111";
-    using Account = db::schema::RemoteAccountTable;
-    const auto dbId = runtime.clientInfo->getSharedDatabaseId();
-    REQUIRE(dbId);
-    REQUIRE(runtime.warehouse->insertIntoDatabase(*dbId, Account::TableName,
-        {Account::RemoteUserIdField, Account::UserDataIdField}, {{userId, savedId}}));
     const auto root = std::filesystem::path(runtime.clientInfo->getAppDataStoragePath());
-    REQUIRE(std::filesystem::create_directories(root / "users" / savedId / "data.db"));
-    runtime.account->signIn(email, password, observer->completion());
+    REQUIRE(std::filesystem::create_directories(root / "users" / userId / "data.db"));
+    runtime.account->signIn(PasswordSignIn{email, password}, observer->completion());
     runtime.takeRequest().reply(200, loginPayload);
-    CHECK(observer->takeResult() == RemoteSignInResult::LocalDataUnavailable);
+    CHECK(std::get<DomainError>(observer->takeResult()) == DomainError::LocalDataUnavailable);
     CHECK(runtime.account->currentSession() == guest);
     CHECK(runtime.warehouse->isDatabaseReady(guest->dbId));
 }

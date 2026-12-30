@@ -25,20 +25,20 @@ public:
     std::string getServiceName() const override;
     std::vector<ServiceDependency> dependencies() const override;
 
-    void restoreLastSession(UserDataOpenCompletion complete) override;
-    void enterGuest(UserDataOpenCompletion complete) override;
-    void signIn(std::string email, std::string password, RemoteSignInCompletion complete) override;
-    void registerAndSignIn(std::string email, std::string password, std::string displayName,
-                           RemoteSignInCompletion complete) override;
-    UserSessionCloseResult closeUserSession() override;
-    std::optional<UserSession> currentSession() const override;
+    void readLastAccountId(AccountCompletion<std::optional<AccountId>> complete) override;
+    void signIn(SignInInput input, SignInCompletion complete) override;
+    void signInAsGuest(SignInCompletion complete) override;
+    void registerAccount(Registration input, AccountCompletion<Account> complete) override;
+    void signOut(AccountCompletion<std::monostate> complete) override;
+    std::optional<AccountSession> currentSession() const override;
+    std::optional<AccountAccessToken> accessToken(const AccountId& accountId, const SessionId& sessionId) const override;
 
 private:
     void initService() override;
     void deinitService() override;
     void onCoreFrameworkExit() override;
-    void onUserSessionOpened(const UserSession& session) override;
-    void onUserSessionClosed(const UserSession& session) override;
+    void onAccountSessionChanged(const std::optional<AccountSession>& previous,
+                                 const std::optional<AccountSession>& current, AccountSessionChange change) override;
 
     const framework::ICoreFrameworkWPtr mCoreFramework;
     const std::shared_ptr<AccountManager> mManager;

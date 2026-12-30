@@ -71,8 +71,10 @@ protected:
     virtual void deinitService() override;
 
 private:
-    void onUserSessionOpened(const UserSession& session) override;
-    void onUserSessionClosed(const UserSession& session) override;
+    void onAccountSessionChanged(const std::optional<AccountSession>& previous,
+                                 const std::optional<AccountSession>& current, AccountSessionChange) override;
+    void onUserSessionOpened(const AccountSession& session);
+    void onUserSessionClosed(const AccountSession& session);
 
     // IContactNotificationSink — translation layer from internal changes to outward
     // notifications; not exposed externally.
